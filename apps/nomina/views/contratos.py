@@ -126,6 +126,7 @@ class ContratoNominaViewSet(viewsets.ModelViewSet):
         )
         data = {
             "id": resp.id,
+            "persona": resp.persona_id,
             "text": "OK"
         }
         return Response(data, status=status.HTTP_200_OK)
@@ -140,6 +141,7 @@ class ContratoNominaViewSet(viewsets.ModelViewSet):
         )
         data = {
             "id": resp.id,
+            "persona": resp.persona_id,
             "text": "OK"
         }
         return Response(data, status=status.HTTP_200_OK)

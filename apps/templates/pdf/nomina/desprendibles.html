@@ -9,11 +9,44 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Desprendibles</title>
+    <style>
+        @page {
+            margin-left: 0.5cm;
+            margin-top: 0.5cm;
+            margin-right: 0.5cm;
+            margin-bottom: 0.5cm;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 11px;
+        }
+
+        body table,
+        body table th,
+        body table td {
+            border: none;
+            font-size: 11px;
+        }
+
+        table.table {
+            width: 100%;
+        }
+
+        table.table th,
+        table.table td {
+            padding: 3px;
+        }
+
+        table.table th {
+            text-align: left;
+        }
+    </style>
 </head>
 
 <body>
     {%for data in liquidaciones%}
-    <table style="width: 100%; font-size: 10px">
+    <table style="width: 100%; font-size: 11px;">
         <tbody>
             <tr>
                 <td style="width: 20%;">
@@ -88,7 +121,7 @@
                         <tbody>
                             {%for item in data.empleado%}
                                 {% if item.tipo_novedad == 3%}
-                                    <tr style="font-size: 9px;">
+                                    <tr style="font-size: 10px;">
                                         <!-- <td>{{item.novedad_id}}</td> -->
                                         <td style="vertical-align: top;">
                                             {% if item.novedad_id == novedad_sueldo %}
@@ -135,7 +168,7 @@
                             {%for item in data.empleado%}
                                 {% if item.tipo_novedad == 1 or item.tipo_novedad == 2 %}
                                     {%if item.valor > 0%}
-                                        <tr style="font-size: 9px;">
+                                        <tr style="font-size: 10px;">
                                             <!-- <td>{{item.novedad_id}}</td> -->
                                             <td style="vertical-align: top;">{{item.descripcion|upper}}</td>
                                             <td style="vertical-align: top;">
@@ -157,7 +190,7 @@
             </tr>
             <tr>
                 <td>
-                    <table>
+                    <table style="width: 100%;">
                         <tr>
                             <td colspan="2"><strong>TOTAL DEVENGADOS:</strong></td>
                             <td style="text-align: right;">$ {{data.total_devengados|intcomma}}</td>
@@ -165,7 +198,7 @@
                     </table>
                 </td>
                 <td>
-                    <table>
+                    <table style="width: 100%;">
                         <tr>
                             <td colspan="2"><strong>TOTAL DEDUCIDOS:</strong></td>
                             <td style="text-align: right;">$ {{data.total_deducidos|intcomma}}</td>
@@ -186,21 +219,3 @@
 </body>
 
 </html>
-
-<style>
-    @page {
-        margin-left: 0.5cm;
-        margin-top: 0.5cm;
-        margin-right: 0.5cm;
-        margin-bottom: 0.5cm;
-    }
-
-    table.table th,
-    table.table td {
-        padding: 3px;
-    }
-
-    table.table th {
-        text-align: left;
-    }
-</style>
