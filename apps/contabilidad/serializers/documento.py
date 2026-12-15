@@ -185,6 +185,10 @@ class DocumentoDetailSerializer(serializers.ModelSerializer):
                 'valor': 0
             },
         }
+        if documento.tipo_documento.fuentes_id == 2:
+            # Compatibilidad con el formulario histórico de egresos, que
+            # representa un único cheque como objeto.
+            pagos['cheque'] = {}
         
         for pago in documento.pagos.all():
             pagos['tipo_pago'] = pago.forma_pago_id
@@ -212,13 +216,18 @@ class DocumentoDetailSerializer(serializers.ModelSerializer):
 
             try:
                 d = pago.detalle_cheque
-                pagos['cheques'].append({
+                cheque = {
                     **base,
                     'banco': d.banco_id,
                     'numero': d.numero,
                     'fecha': d.fecha,
                     'valor': float(d.valor)
-                })
+                }
+                pagos['cheques'].append(cheque)
+                # El formulario histórico de egresos representa un único
+                # cheque como objeto; los ingresos conservan la lista.
+                if documento.tipo_documento.fuentes_id == 2 and not pagos['cheque']:
+                    pagos['cheque'] = cheque
                 continue
             except:
                 pass

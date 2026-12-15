@@ -23,6 +23,7 @@ DECLARE
     id_numeracion integer;
     centro_costo_general integer default null;
     centro_costo  integer;
+    pagos_conservados integer[] := ARRAY[]::integer[];
 BEGIN
 
     -- ─── Parámetro centro de costo general ───
@@ -73,10 +74,57 @@ BEGIN
     END IF;
 
     -- ══════════════════════════════════════════
-    -- PAGOS — limpiar y reinsertar
+    -- PAGOS — sincronizar con el envío actual
     -- ══════════════════════════════════════════
 
-    -- Insertar pagos nuevos
+    -- En una edición, un pago que no llegó en el envío fue retirado por el
+    -- usuario. La base existente no define borrado en cascada para todos los
+    -- detalles, por lo que se eliminan explícitamente antes de la cabecera.
+    IF in_id_documento > 0 THEN
+        SELECT COALESCE(
+            ARRAY_AGG((pago->>'id')::integer),
+            ARRAY[]::integer[]
+        )
+        INTO pagos_conservados
+        FROM json_array_elements(COALESCE(in_pagos, '[]'::json)) AS pago
+        WHERE NULLIF(pago->>'id', '') IS NOT NULL;
+
+        DELETE FROM contabilidad_pagoefectivo detalle
+        USING contabilidad_pagodocumento pago
+        WHERE detalle.pago_id = pago.id
+          AND pago.documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR pago.id <> ALL(pagos_conservados));
+
+        DELETE FROM contabilidad_pagocheque detalle
+        USING contabilidad_pagodocumento pago
+        WHERE detalle.pago_id = pago.id
+          AND pago.documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR pago.id <> ALL(pagos_conservados));
+
+        DELETE FROM contabilidad_pagoconsignacion detalle
+        USING contabilidad_pagodocumento pago
+        WHERE detalle.pago_id = pago.id
+          AND pago.documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR pago.id <> ALL(pagos_conservados));
+
+        DELETE FROM contabilidad_pagotarjeta detalle
+        USING contabilidad_pagodocumento pago
+        WHERE detalle.pago_id = pago.id
+          AND pago.documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR pago.id <> ALL(pagos_conservados));
+
+        DELETE FROM contabilidad_pagotransferencia detalle
+        USING contabilidad_pagodocumento pago
+        WHERE detalle.pago_id = pago.id
+          AND pago.documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR pago.id <> ALL(pagos_conservados));
+
+        DELETE FROM contabilidad_pagodocumento
+        WHERE documento_id = out_id
+          AND (CARDINALITY(pagos_conservados) = 0 OR id <> ALL(pagos_conservados));
+    END IF;
+
+    -- Actualizar los pagos conservados e insertar los nuevos.
     FOR pago_i IN SELECT * FROM json_array_elements(in_pagos) LOOP
 		
 		IF (pago_i->>'id') IS NOT NULL THEN
@@ -88,7 +136,12 @@ BEGIN
 		        forma_pago_id = (pago_i->>'forma_pago_id')::integer,
 		        medio_pago_id = NULLIF((pago_i->>'medio_pago_id'), '')::integer,
 		        modified = NOW()
-		    WHERE id = out_pago_id;
+		    WHERE id = out_pago_id
+		      AND documento_id = out_id;
+
+		    IF NOT FOUND THEN
+		        RAISE EXCEPTION 'El pago % no pertenece al documento %', out_pago_id, out_id;
+		    END IF;
 		
 		ELSE
 		

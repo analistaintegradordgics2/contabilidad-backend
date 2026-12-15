@@ -25,6 +25,135 @@ from typing import Dict, Any
 class DocumentoService:
 
     @staticmethod
+    def _serializar_pagos(pagos, total_documento, formas_pago_ids, es_egreso=False):
+        """Convierte los formatos vigentes de la interfaz al contrato del SP.
+
+        La interfaz de ingresos permite pagos mixtos y la de egresos conserva un
+        formulario legado con un único valor en ``efectivo`` para cheque o
+        transferencia. Este adaptador mantiene ambos contratos mientras se
+        migra la interfaz a una lista única de pagos.
+        """
+        if not isinstance(pagos, dict) or not pagos:
+            return []
+
+        def valor(item):
+            if not isinstance(item, dict):
+                return 0
+            return float(item.get('valor', 0) or 0)
+
+        def con_id(pago, item):
+            if isinstance(item, dict) and item.get('id'):
+                pago['id'] = item['id']
+            return pago
+
+        pagos_list = []
+        tipo_pago = pagos.get('tipo_pago')
+        efectivo = pagos.get('efectivo', {})
+        valor_efectivo = valor(efectivo)
+
+        transferencia = pagos.get('transferencia', {})
+        transferencia = transferencia if isinstance(transferencia, dict) else {}
+        valor_transferencia = valor(transferencia)
+        # Compatibilidad con EgresosForm: el valor se captura en efectivo.
+        if es_egreso and not valor_transferencia and tipo_pago in (3, 5):
+            valor_transferencia = valor_efectivo
+        if valor_transferencia > 0:
+            pagos_list.append(con_id({
+                'tipo': 'transferencia',
+                'forma_pago_id': formas_pago_ids.get('TRANSFERENCIA'),
+                'cuenta_origen_id': transferencia.get('cuenta_origen'),
+                'banco_destino_id': transferencia.get('banco') or transferencia.get('banco_destino'),
+                'cuenta_destino': transferencia.get('cuenta_destino', ''),
+                'referencia': transferencia.get('referencia') or transferencia.get('numero_cheque') or '',
+                'valor': valor_transferencia,
+            }, transferencia))
+
+        cheques = pagos.get('cheques', [])
+        cheque_individual = pagos.get('cheque', {})
+        # Egresos edita un cheque único; ingresos conserva la lista de cheques.
+        usar_cheque_individual = (
+            es_egreso
+            and tipo_pago in (2, 4)
+            and isinstance(cheque_individual, dict)
+            and bool(cheque_individual)
+        )
+        if isinstance(cheques, list) and cheques and not usar_cheque_individual:
+            for cheque in cheques:
+                valor_cheque = valor(cheque)
+                if valor_cheque > 0:
+                    pagos_list.append(con_id({
+                        'tipo': 'cheque',
+                        'forma_pago_id': formas_pago_ids.get('CHEQUE'),
+                        'medio_pago_id': cheque.get('medio_pago'),
+                        'banco_id': cheque.get('banco'),
+                        'numero': cheque.get('numero', ''),
+                        'fecha': cheque.get('fecha'),
+                        'valor': valor_cheque,
+                    }, cheque))
+        else:
+            cheque = cheque_individual
+            cheque = cheque if isinstance(cheque, dict) else {}
+            valor_cheque = valor(cheque)
+            # Compatibilidad con EgresosForm: el valor se captura en efectivo.
+            if es_egreso and not valor_cheque and tipo_pago in (2, 4):
+                valor_cheque = valor_efectivo
+            if valor_cheque > 0:
+                pagos_list.append(con_id({
+                    'tipo': 'cheque',
+                    'forma_pago_id': formas_pago_ids.get('CHEQUE'),
+                    'medio_pago_id': cheque.get('medio_pago'),
+                    'banco_id': cheque.get('banco'),
+                    'numero': cheque.get('numero', ''),
+                    'fecha': cheque.get('fecha'),
+                    'valor': valor_cheque,
+                }, cheque))
+
+        consignacion = pagos.get('consig', {})
+        consignacion = consignacion if isinstance(consignacion, dict) else {}
+        valor_consignacion = valor(consignacion)
+        if valor_consignacion > 0:
+            pagos_list.append(con_id({
+                'tipo': 'consignacion',
+                'forma_pago_id': formas_pago_ids.get('CONSIGNACION'),
+                'medio_pago_id': consignacion.get('medio_pago'),
+                'banco_id': consignacion.get('banco'),
+                'cuenta_bancaria_id': consignacion.get('cuenta_bancaria'),
+                'numero': consignacion.get('numero', ''),
+                'fecha': consignacion.get('fecha'),
+                'valor': valor_consignacion,
+            }, consignacion))
+
+        tarjeta = pagos.get('tarjeta', {})
+        tarjeta = tarjeta if isinstance(tarjeta, dict) else {}
+        valor_tarjeta = valor(tarjeta)
+        if valor_tarjeta > 0:
+            pagos_list.append(con_id({
+                'tipo': 'tarjeta',
+                'forma_pago_id': formas_pago_ids.get('TARJETA'),
+                'medio_pago_id': tarjeta.get('medio_pago'),
+                'banco_id': tarjeta.get('banco'),
+                'cuenta_bancaria_id': tarjeta.get('cuenta_bancaria'),
+                'numero_tarjeta': tarjeta.get('numero_tarjeta', ''),
+                'valor': valor_tarjeta,
+            }, tarjeta))
+
+        # En ingresos se permiten pagos mixtos: efectivo se conserva junto a
+        # tarjeta, consignación y cheques. Egresos mantiene una sola forma.
+        permitir_efectivo = not es_egreso or tipo_pago not in (2, 3, 4, 5)
+        if permitir_efectivo:
+            if not valor_efectivo and not pagos_list:
+                valor_efectivo = float(total_documento or 0)
+            if valor_efectivo > 0:
+                pagos_list.append(con_id({
+                    'tipo': 'efectivo',
+                    'forma_pago_id': formas_pago_ids.get('EFECTIVO'),
+                    'medio_pago_id': efectivo.get('medio_pago') if isinstance(efectivo, dict) else None,
+                    'valor': valor_efectivo,
+                }, efectivo))
+
+        return pagos_list
+
+    @staticmethod
     @transaction.atomic
     def crear(data, user_id):
 
@@ -82,96 +211,13 @@ class DocumentoService:
                 # ─── Lookup ids de formas de pago por código semántico ───
                 fp_ids = {fp.codigo: fp.id for fp in FormaPago.objects.all()}
 
-                # ─── Serializar pagos ───
-                pagos_list = []
-
-                if isinstance(pagos, dict) and len(pagos) > 0:
-                    tipo_pago = pagos.get('tipo_pago')
-                    efectivo = pagos.get('efectivo', {})
-                    val_efectivo = float((efectivo or {}).get('valor', 0)) if isinstance(efectivo, dict) else 0
-
-                    # 1. TRANSFERENCIA
-                    transferencia = pagos.get('transferencia', {})
-                    if isinstance(transferencia, dict):
-                        val_transf = float(transferencia.get('valor', 0)) or (val_efectivo if tipo_pago == 3 else 0)
-                        if val_transf > 0:
-                            pagos_list.append({
-                                'tipo': 'transferencia',
-                                'forma_pago_id': fp_ids.get('TRANSFERENCIA'),
-                                'cuenta_origen_id': transferencia.get('cuenta_origen'),
-                                'banco_destino_id': transferencia.get('banco') or transferencia.get('banco_destino'),
-                                'cuenta_destino': transferencia.get('cuenta_destino', ''),
-                                'referencia': transferencia.get('referencia') or transferencia.get('numero_cheque') or '',
-                                'valor': val_transf,
-                            })
-
-                    # 2. CHEQUES
-                    cheques_list = pagos.get('cheques', [])
-                    if isinstance(cheques_list, list) and len(cheques_list) > 0:
-                        for cheque in cheques_list:
-                            if isinstance(cheque, dict) and float(cheque.get('valor', 0)) > 0:
-                                pagos_list.append({
-                                    'tipo': 'cheque',
-                                    'forma_pago_id': fp_ids.get('CHEQUE'),
-                                    'medio_pago_id': cheque.get('medio_pago'),
-                                    'banco_id': cheque.get('banco'),
-                                    'numero': cheque.get('numero', ''),
-                                    'fecha': cheque.get('fecha'),
-                                    'valor': float(cheque.get('valor', 0)),
-                                })
-                    elif tipo_pago == 2:
-                        cheque_obj = pagos.get('cheque', {})
-                        val_cheque = float((cheque_obj or {}).get('valor', 0)) or val_efectivo
-                        if val_cheque > 0:
-                            pagos_list.append({
-                                'tipo': 'cheque',
-                                'forma_pago_id': fp_ids.get('CHEQUE'),
-                                'medio_pago_id': cheque_obj.get('medio_pago') if isinstance(cheque_obj, dict) else None,
-                                'banco_id': cheque_obj.get('banco') if isinstance(cheque_obj, dict) else None,
-                                'numero': cheque_obj.get('numero', '') if isinstance(cheque_obj, dict) else '',
-                                'fecha': cheque_obj.get('fecha') if isinstance(cheque_obj, dict) else None,
-                                'valor': val_cheque,
-                            })
-
-                    # 3. CONSIGNACION
-                    consig = pagos.get('consig', {})
-                    if isinstance(consig, dict) and float(consig.get('valor', 0)) > 0:
-                        pagos_list.append({
-                            'tipo': 'consignacion',
-                            'forma_pago_id': fp_ids.get('CONSIGNACION'),
-                            'medio_pago_id': consig.get('medio_pago'),
-                            'banco_id': consig.get('banco'),
-                            'cuenta_bancaria_id': consig.get('cuenta_bancaria'),
-                            'numero': consig.get('numero', ''),
-                            'fecha': consig.get('fecha'),
-                            'valor': float(consig.get('valor', 0)),
-                        })
-
-                    # 4. TARJETA
-                    tarjeta = pagos.get('tarjeta', {})
-                    if isinstance(tarjeta, dict) and float(tarjeta.get('valor', 0)) > 0:
-                        pagos_list.append({
-                            'tipo': 'tarjeta',
-                            'forma_pago_id': fp_ids.get('TARJETA'),
-                            'medio_pago_id': tarjeta.get('medio_pago'),
-                            'banco_id': tarjeta.get('banco'),
-                            'cuenta_bancaria_id': tarjeta.get('cuenta_bancaria'),
-                            'numero_tarjeta': tarjeta.get('numero_tarjeta', ''),
-                            'valor': float(tarjeta.get('valor', 0)),
-                        })
-
-                    # 5. EFECTIVO (asume total del documento si no se han agregado otros pagos)
-                    total_doc = float(encabezado.get('total', 0) or encabezado.get('gtotal', 0))
-                    if val_efectivo <= 0 and len(pagos_list) == 0 and total_doc > 0 and tipo_pago not in [4, 5]:
-                        val_efectivo = total_doc
-
-                    if val_efectivo > 0 and tipo_pago not in [4, 5] and len(pagos_list) == 0:
-                        pagos_list.append({
-                            'tipo': 'efectivo',
-                            'forma_pago_id': fp_ids.get('EFECTIVO'),
-                            'medio_pago_id': efectivo.get('medio_pago') if isinstance(efectivo, dict) else None,
-                            'valor': val_efectivo,
-                        })
+                total_doc = encabezado.get('total', 0) or encabezado.get('gtotal', 0)
+                pagos_list = DocumentoService._serializar_pagos(
+                    pagos,
+                    total_doc,
+                    fp_ids,
+                    es_egreso=fuente == 2,
+                )
 
                 pagos_json = json.dumps(pagos_list)
 
@@ -186,7 +232,7 @@ class DocumentoService:
                     encabezado.get('referencia', ''),
                     encabezado.get('personas'),
                     float(encabezado.get('total', 0)),
-                    1,
+                    encabezado.get('usuario'),
                     contabilizacion,
                     pagos_json,
                 )
