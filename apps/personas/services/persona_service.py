@@ -25,7 +25,7 @@ class PersonaService:
         telefonos = persona_data['telefonos']
         direcciones = persona_data['direcciones']
         tributario = persona_data['tributario']
-        tipos = persona_data['tipos_persona']
+        tipos = persona_data.get('tipos_persona', persona_data.get('tipo_persona', []))
 
         persona = PersonaService._guardar_persona(persona_data)
 
@@ -111,9 +111,17 @@ class PersonaService:
 
     @staticmethod
     def _guardar_tipos(persona, tipos):
+        tipos = {
+            tipo.get('id') or tipo.get('tipo_persona')
+            if isinstance(tipo, dict) else tipo
+            for tipo in (tipos or [])
+        }
+        tipos.discard(None)
 
         for ptp in PersonaTipoPersona.objects.filter(persona=persona).exclude(tipo_persona__in=tipos):
-            ptp.delete()
+            # BaseModel define un campo llamado ``delete``; usar el queryset
+            # evita que dicho campo oculte el método delete() de la instancia.
+            PersonaTipoPersona.objects.filter(pk=ptp.pk).delete()
 
         existentes = set(
             PersonaTipoPersona.objects.filter(persona=persona)
