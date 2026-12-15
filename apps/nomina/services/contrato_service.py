@@ -26,11 +26,16 @@ class ContratoNominaService:
         datos_emergencia = validated_data.pop('datos_emergencia', [])
         composicion_familiar = validated_data.pop('composicion_familiar', [])
 
-        tipopersonas = [Parametros.objects.get(parametro='tipo_persona_empleado').valor]
-        if data_persona["id"] != None :
-            tipopersonas += list(TipoPersona.objects.filter(personas_tipos_personas_tipo__persona_id=data_persona["id"]).values_list('id', flat=True))
+        tipo_empleado_param = Parametros.objects.get(parametro='tipo_persona_empleado')
+        tipopersonas = [int(tipo_empleado_param.valor)]
+        if data_persona.get("id") is not None:
+            tipopersonas += list(
+                TipoPersona.objects.filter(
+                    personas_tipos_personas_tipo__persona_id=data_persona["id"]
+                ).values_list('id', flat=True)
+            )
 
-        data_persona['tipos_persona'] = tipopersonas
+        data_persona['tipos_persona'] = list(dict.fromkeys(tipopersonas))
 
         if data_persona.get('n_completo', None) is None or data_persona.get('n_completo', '') == '':
             data_persona['n_completo'] = f"{data_persona.get('p_nombre', '')} {data_persona.get('s_nombre', '')} {data_persona.get('p_apellido', '')} {data_persona.get('s_apellido', '')}".replace('  ', ' ')

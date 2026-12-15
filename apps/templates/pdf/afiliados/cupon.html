@@ -402,17 +402,17 @@
                 <table class="dates-table">
                     <thead>
                         <tr>
-                            <th colspan="2">Pague antes de las siguientes fechas</th>
+                            <th colspan="2">Fecha de pago hasta</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
-                            <td class="date-highlight">{{ cupon.fecha1 }}</td>
-                            <td class="date-highlight">{{ cupon.fecha2 }}</td>
+                            <td colspan="2" class="date-highlight">{{ cupon.fecha1 }}</td>
+                            <!-- <td class="date-highlight">{{ cupon.fecha2 }}</td> -->
                         </tr>
                         <tr>
-                            <td class="total-value">${{ cupon.valor1|intcomma }}</td>
-                            <td class="total-value">${{ cupon.valor2|intcomma }}</td>
+                            <td colspan="2" class="total-value">${{ cupon.valor1|intcomma }}</td>
+                            <!-- <td class="total-value">${{ cupon.valor2|intcomma }}</td> -->
                         </tr>
                     </tbody>
                 </table>

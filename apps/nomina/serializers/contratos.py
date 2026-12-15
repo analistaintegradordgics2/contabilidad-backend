@@ -408,7 +408,10 @@ class ContratoNominaSerializer(serializers.ModelSerializer):
     foto_empleado = serializers.SerializerMethodField('get_foto_empleado', read_only=True)
     def get_foto_empleado(self, obj):
         try:
-            archivo = obj.personas.archivos.filter(delete=None, tipo="NOMINA").values("content_type_id", "id", "name", "object_id", "tipo" , "src", url=Concat(Value(settings.MEDIA_URL), F('src'))).first()
+            archivo = obj.persona.archivos.filter(delete=None, tipo="NOMINA").order_by('-id').values(
+                "content_type_id", "id", "name", "object_id", "tipo", "src",
+                url=Concat(Value(settings.MEDIA_URL), F('src'), output_field=CharField())
+            ).first()
             if archivo != None :
                 return archivo
             else :

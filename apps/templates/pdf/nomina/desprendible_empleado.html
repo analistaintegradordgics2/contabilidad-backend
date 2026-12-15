@@ -1,0 +1,273 @@
+{% load custom_filters %}
+{% load static %}
+{% load humanize %}
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Desprendible de Pago</title>
+    <style>
+        @page {
+            margin-left: 0.5cm;
+            margin-top: 0.5cm;
+            margin-right: 0.5cm;
+            margin-bottom: 0.5cm;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            color: #000000;
+        }
+
+        table,
+        th,
+        td {
+            border: none !important;
+        }
+
+        table.desprendible-header {
+            width: 100%;
+            font-size: 10px;
+            border-collapse: collapse;
+        }
+
+        table.desprendible-header td {
+            padding: 1px 2px;
+        }
+
+        table.desprendible-card {
+            width: 100%;
+            border: 1px solid lightgrey !important;
+            border-collapse: collapse;
+            margin-top: 16px;
+        }
+
+        table.desprendible-card > tbody > tr > td {
+            border-bottom: 1px solid lightgrey !important;
+            padding: 6px;
+            vertical-align: top;
+        }
+
+        table.desprendible-card > tbody > tr:last-child > td {
+            border-bottom: none !important;
+        }
+
+        td.col-mitad-izq {
+            width: 50%;
+            border-right: 1px solid lightgrey !important;
+        }
+
+        td.col-mitad-der {
+            width: 50%;
+        }
+
+        table.tabla-interna {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        table.tabla-interna th,
+        table.tabla-interna td {
+            padding: 3px 4px;
+            text-align: left;
+            font-size: 10px;
+        }
+
+        table.tabla-interna th.titulo-seccion {
+            text-align: center;
+            border-bottom: 1px solid lightgrey !important;
+            padding-bottom: 5px;
+            font-size: 11px;
+        }
+
+        .fila-concepto td {
+            font-size: 9px !important;
+            vertical-align: top;
+            padding-top: 4px !important;
+            padding-bottom: 4px !important;
+        }
+    </style>
+</head>
+
+<body>
+    {% for data in liquidaciones %}
+    <table class="desprendible-header">
+        <tbody>
+            <tr>
+                <td style="width: 22%; vertical-align: middle;">
+                    {% if empresa.logo %}
+                    <img src="{{ empresa.logo }}" width="160px" height="72px" style="object-fit: contain;">
+                    {% endif %}
+                </td>
+                <td style="width: 56%; vertical-align: middle;">
+                    <table style="width: 100%;">
+                        <tbody>
+                            <tr>
+                                <td style="text-align: center;"><strong>{{ empresa.nombre }}</strong></td>
+                            </tr>
+                            <tr>
+                                <td style="text-align: center;"><strong>{{ empresa.nit }}</strong></td>
+                            </tr>
+                            <tr>
+                                <td style="text-align: center;"><strong>{{ empresa.direccion }}</strong></td>
+                            </tr>
+                            <tr>
+                                <td style="text-align: center;">DESPRENDIBLE DE PAGO</td>
+                            </tr>
+                            <tr>
+                                <td style="text-align: center;">{{ periodo|upper }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </td>
+                <td style="width: 22%;"></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <table class="desprendible-card">
+        <tbody>
+            <tr>
+                <td colspan="2">
+                    <table class="tabla-interna">
+                        <tbody>
+                            <tr>
+                                <td width="14%"><strong>EMPLEADO:</strong></td>
+                                <td width="40%">{{ data.nombre }}</td>
+                                <td width="15%"><strong>DOCUMENTO:</strong></td>
+                                <td width="31%">{{ data.documento }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>CARGO:</strong></td>
+                                <td>{{ data.cargo }}</td>
+                                <td><strong>SUELDO MES:</strong></td>
+                                <td>$ {{ data.sueldo|intcomma }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>CONTRATO:</strong></td>
+                                <td colspan="3">{{ data.tipo_contrato_nombre|upper }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </td>
+            </tr>
+            <tr>
+                <td class="col-mitad-izq">
+                    <table class="tabla-interna">
+                        <thead>
+                            <tr>
+                                <th colspan="3" class="titulo-seccion">
+                                    <strong>DEVENGADOS</strong>
+                                </th>
+                            </tr>
+                            <tr>
+                                <th width="58%"><strong>NOVEDAD</strong></th>
+                                <th width="22%"></th>
+                                <th style="text-align: right;" width="20%"><strong>VALOR</strong></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in data.empleado %}
+                                {% if item.tipo_novedad == 3 %}
+                                    <tr class="fila-concepto">
+                                        <td>
+                                            {% if item.novedad_id == novedad_sueldo %}
+                                                {% if data.tipo_contrato != 5 and data.tipo_contrato != 6 %}
+                                                    {{ item.descripcion|upper }}
+                                                {% else %}
+                                                    APOYO Y SOSTENIMIENTO
+                                                {% endif %}
+                                            {% else %}
+                                                {{ item.descripcion|upper }}
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if item.tipo_valor_novedad_id == 3 %}
+                                                $ {{ item.cantidad|intcomma }}
+                                            {% else %}
+                                                {{ item.cantidad }} - {{ item.tipo_valor_novedad|upper }}
+                                            {% endif %}
+                                        </td>
+                                        <td style="text-align: right; white-space: nowrap;">
+                                            $ {% if item.novedad_id in licencias_no_remuneradas %}- {% endif %}{{ item.valor|intcomma }}
+                                        </td>
+                                    </tr>
+                                {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </td>
+                <td class="col-mitad-der">
+                    <table class="tabla-interna">
+                        <thead>
+                            <tr>
+                                <th colspan="3" class="titulo-seccion">
+                                    <strong>DEDUCIDOS</strong>
+                                </th>
+                            </tr>
+                            <tr>
+                                <th width="58%"><strong>NOVEDAD</strong></th>
+                                <th width="22%"></th>
+                                <th style="text-align: right;" width="20%"><strong>VALOR</strong></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in data.empleado %}
+                                {% if item.tipo_novedad == 1 or item.tipo_novedad == 2 %}
+                                    {% if item.valor > 0 %}
+                                        <tr class="fila-concepto">
+                                            <td>{{ item.descripcion|upper }}</td>
+                                            <td>
+                                                {% if item.tipo_valor_novedad_id == 3 %}
+                                                    {{ item.cantidad|intcomma }}
+                                                {% else %}
+                                                    {{ item.cantidad }}
+                                                {% endif %} - {{ item.tipo_valor_novedad|upper }}
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                $ {{ item.valor|intcomma }}
+                                            </td>
+                                        </tr>
+                                    {% endif %}
+                                {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </td>
+            </tr>
+            <tr>
+                <td class="col-mitad-izq">
+                    <table class="tabla-interna">
+                        <tr>
+                            <td><strong>TOTAL DEVENGADOS:</strong></td>
+                            <td style="text-align: right; white-space: nowrap;">$ {{ data.total_devengados|intcomma }}</td>
+                        </tr>
+                    </table>
+                </td>
+                <td class="col-mitad-der">
+                    <table class="tabla-interna">
+                        <tr>
+                            <td><strong>TOTAL DEDUCIDOS:</strong></td>
+                            <td style="text-align: right; white-space: nowrap;">$ {{ data.total_deducidos|intcomma }}</td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" style="font-size: 11px; line-height: 1.5; padding: 8px 10px;">
+                    <strong>NETO PAGADO:</strong> $ {{ data.total|intcomma }}<br>
+                    <strong>SON:</strong> {{ data.total|numero_a_texto|upper }} PESOS MCTE
+                </td>
+            </tr>
+        </tbody>
+    </table>
+    {% if not forloop.last %}
+    <div style="page-break-after: always;"></div>
+    {% endif %}
+    {% endfor %}
+</body>
+
+</html>

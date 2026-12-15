@@ -49,6 +49,14 @@ class CuponGeneradoModelSerializer(serializers.ModelSerializer):
 class CuponImprimirModelSerializer(CuponGeneradoModelSerializer):
 
     afiliado = serializers.SerializerMethodField('get_afiliado', read_only=True)
+    descuento = serializers.SerializerMethodField()
+
+    def get_descuento(self, obj):
+        return sum(
+            abs(float(valor or 0))
+            for valor in (obj.retefuente, obj.reteica, obj.reteiva)
+        )
+
     def get_afiliado(self, obj):
         return AfiliadoResumenSerializer(obj.afiliado).data
 

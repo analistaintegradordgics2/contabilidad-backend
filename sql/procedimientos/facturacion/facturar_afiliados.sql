@@ -24,6 +24,8 @@ DECLARE
     v_out_id        integer;
     v_out_doc       character varying;
     v_facturacion_id integer;
+    v_periodo       varchar(7);
+    v_detalle_facturacion text;
 BEGIN
 
     -- Parametros globales
@@ -44,6 +46,7 @@ BEGIN
     END IF;
 
     v_fecha := MAKE_DATE(in_anio, in_mes, 1);
+    v_periodo := LPAD(in_mes::text, 2, '0') || '/' || in_anio::text;
 
     -- For principal - una fila por cada grupo a facturar
     -- Agrupados:    GROUP BY tipo_factura_id (agrupar=true)
@@ -128,6 +131,15 @@ BEGIN
         )
 
     ) LOOP
+
+        -- Descripción común para la cartera y el encabezado. Cada movimiento
+        -- por concepto conserva su propio detalle más el mismo período.
+        SELECT STRING_AGG(
+            COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre'),
+            ' / ' ORDER BY ordinality
+        )
+        INTO v_detalle_facturacion
+        FROM json_array_elements(rec.conceptos) WITH ORDINALITY AS t(c, ordinality);
 
         -- Construir detalle_fac y calcular totales
         SELECT
@@ -226,7 +238,7 @@ BEGIN
                 'mayor_id',      v_cta_clientes::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   1,
-                'detalle',       'Facturacion periodo ' || in_mes || '/' || in_anio,
+                'detalle',       COALESCE(v_detalle_facturacion, 'Facturacion') || ' - Periodo ' || v_periodo,
                 'valor_db',      v_subtotal + v_iva_total,
                 'valor_cr',      0,
                 'cc_id', null, 'base', 0, 'docref', ''
@@ -240,7 +252,7 @@ BEGIN
                 'mayor_id',      (c->>'mayor_id')::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
-                'detalle',       c->>'nombre',
+                'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
                 'valor_db',      CASE WHEN (c->>'es_retencion')::boolean THEN
                                     ROUND(
                                         ((c->>'porcentaje')::numeric / 100.0) * (
@@ -280,7 +292,7 @@ BEGIN
                 'mayor_id',      (c->>'cta_iva_id')::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
-                'detalle',       'IVA ' || (c->>'nombre'),
+                'detalle',       'IVA ' || COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
                 'valor_db',      0,
                 'valor_cr',      CASE
                                     WHEN (c->>'iva_incluido')::boolean
@@ -318,10 +330,7 @@ BEGIN
             0::numeric,
             0::numeric,
             0::numeric,
-            CASE rec.modo
-                WHEN 'agrupado'   THEN 'Facturacion agrupada periodo ' || in_mes || '/' || in_anio
-                WHEN 'individual' THEN (rec.conceptos->0->>'nombre') || ' - periodo ' || in_mes || '/' || in_anio
-            END::varchar,
+            COALESCE(v_detalle_facturacion, 'Facturacion') || ' - Periodo ' || v_periodo,
             in_usuario_id::integer,
             NULL::integer,
             NULL::integer,

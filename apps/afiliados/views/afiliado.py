@@ -62,6 +62,8 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
         service = AfiliadoService(request.user)
         try:
             afiliado = service.update_afiliado(kwargs['pk'], data=serializer.validated_data)
+        except ValueError as e:
+            return Response({'msg': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Afiliado.DoesNotExist:
             return Response({'msg': 'Afiliado no encontrado'}, status=status.HTTP_404_NOT_FOUND)
         return Response(self.get_serializer(afiliado).data, status=status.HTTP_200_OK)
