@@ -62,7 +62,8 @@ INSTALLED_APPS = [
     'apps.parametros',
     'apps.public',
     'apps.afiliados',
-    'apps.nomina'
+    'apps.nomina',
+    'apps.empleados',
 ] + DJANGO_APPS
 
 MIDDLEWARE = [
