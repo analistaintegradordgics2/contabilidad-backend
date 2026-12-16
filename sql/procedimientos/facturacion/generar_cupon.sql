@@ -174,30 +174,9 @@ BEGIN
         AND cc.activo  = true;
 
         -- Calcular retenciones especificas (ReteFuente, ReteIVA, ReteICA) si la persona aplica
-        SELECT COALESCE(SUM(
-            ROUND(
-                ((acc.porcentaje / 100.0) * (
-                    SELECT COALESCE(SUM(
-                        CASE WHEN tr.base_sobre = 'IVA' THEN
-                            CASE WHEN cc_b.iva_incluido THEN
-                                acc_b.valor - (acc_b.valor / (1 + (v_iva_general / 100)))
-                            WHEN cc_b.iva THEN
-                                acc_b.valor * (v_iva_general / 100)
-                            ELSE 0 END
-                        ELSE
-                            acc_b.valor
-                        END
-                    ), 0)
-                    FROM afiliados_afiliado_concepto_causacion acc_b
-                    JOIN afiliados_concepto_causacion cc_b ON cc_b.id = acc_b.concepto_id
-                    JOIN afiliados_concepto_causacion_retenciones m2m ON m2m.conceptocausacion_id = cc_b.id
-                    WHERE acc_b.afiliado_id = v_afiliado_id
-                    AND cc_b.activo = true
-                    AND NOT cc_b.es_retencion
-                    AND m2m.tiporetencion_id = cc.tipo_retencion_id
-                )), 2
-            )
-        ), 0) INTO v_retefuente
+        SELECT COALESCE(SUM(calcular_valor_retencion_afiliado(
+            v_afiliado_id, cc.tipo_retencion_id::integer, acc.porcentaje, v_iva_general
+        )), 0) INTO v_retefuente
         FROM afiliados_afiliado_concepto_causacion acc
         JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
         JOIN contabilidad_tipos_retenciones tr ON tr.id = cc.tipo_retencion_id
@@ -207,70 +186,28 @@ BEGIN
         AND tr.id = 1
         AND aplica_retencion(v_persona_id, tr.id::integer);
 
-        SELECT COALESCE(SUM(
-            ROUND(
-                ((acc.porcentaje / 100.0) * (
-                    SELECT COALESCE(SUM(
-                        CASE WHEN tr.base_sobre = 'IVA' THEN
-                            CASE WHEN cc_b.iva_incluido THEN
-                                acc_b.valor - (acc_b.valor / (1 + (v_iva_general / 100)))
-                            WHEN cc_b.iva THEN
-                                acc_b.valor * (v_iva_general / 100)
-                            ELSE 0 END
-                        ELSE
-                            acc_b.valor
-                        END
-                    ), 0)
-                    FROM afiliados_afiliado_concepto_causacion acc_b
-                    JOIN afiliados_concepto_causacion cc_b ON cc_b.id = acc_b.concepto_id
-                    JOIN afiliados_concepto_causacion_retenciones m2m ON m2m.conceptocausacion_id = cc_b.id
-                    WHERE acc_b.afiliado_id = v_afiliado_id
-                    AND cc_b.activo = true
-                    AND NOT cc_b.es_retencion
-                    AND m2m.tiporetencion_id = cc.tipo_retencion_id
-                )), 2
-            )
-        ), 0) INTO v_reteiva
+        SELECT COALESCE(SUM(calcular_valor_retencion_afiliado(
+            v_afiliado_id, cc.tipo_retencion_id::integer, acc.porcentaje, v_iva_general
+        )), 0) INTO v_reteiva
         FROM afiliados_afiliado_concepto_causacion acc
         JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
         JOIN contabilidad_tipos_retenciones tr ON tr.id = cc.tipo_retencion_id
         WHERE acc.afiliado_id = v_afiliado_id
         AND cc.activo = true
         AND cc.es_retencion = true
-        AND tr.id = 2
+        AND tr.id IN (2,3,4)
         AND aplica_retencion(v_persona_id, tr.id::integer);
 
-        SELECT COALESCE(SUM(
-            ROUND(
-                ((acc.porcentaje / 100.0) * (
-                    SELECT COALESCE(SUM(
-                        CASE WHEN tr.base_sobre = 'IVA' THEN
-                            CASE WHEN cc_b.iva_incluido THEN
-                                acc_b.valor - (acc_b.valor / (1 + (v_iva_general / 100)))
-                            WHEN cc_b.iva THEN
-                                acc_b.valor * (v_iva_general / 100)
-                            ELSE 0 END
-                        ELSE
-                            acc_b.valor
-                        END
-                    ), 0)
-                    FROM afiliados_afiliado_concepto_causacion acc_b
-                    JOIN afiliados_concepto_causacion cc_b ON cc_b.id = acc_b.concepto_id
-                    JOIN afiliados_concepto_causacion_retenciones m2m ON m2m.conceptocausacion_id = cc_b.id
-                    WHERE acc_b.afiliado_id = v_afiliado_id
-                    AND cc_b.activo = true
-                    AND NOT cc_b.es_retencion
-                    AND m2m.tiporetencion_id = cc.tipo_retencion_id
-                )), 2
-            )
-        ), 0) INTO v_reteica
+        SELECT COALESCE(SUM(calcular_valor_retencion_afiliado(
+            v_afiliado_id, cc.tipo_retencion_id::integer, acc.porcentaje, v_iva_general
+        )), 0) INTO v_reteica
         FROM afiliados_afiliado_concepto_causacion acc
         JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
         JOIN contabilidad_tipos_retenciones tr ON tr.id = cc.tipo_retencion_id
         WHERE acc.afiliado_id = v_afiliado_id
         AND cc.activo = true
         AND cc.es_retencion = true
-        AND tr.id = 3
+        AND tr.id = 5
         AND aplica_retencion(v_persona_id, tr.id::integer);
 
         v_total_retenciones := v_retefuente + v_reteiva + v_reteica;
@@ -358,29 +295,35 @@ BEGIN
             AND cc.activo  = true
         ) LOOP
 
-            IF rec.es_retencion THEN
+            IF coalesce(rec.es_retencion, false) is false  THEN
+                 -- Concepto normal (positivo)
+                INSERT INTO afiliados_detalle_cupones (
+                    cupon_id,
+                    cantidad,
+                    detalle,
+                    valor,
+                    piva,
+                    concepto_id,
+                    concepto_causacion_id
+                ) VALUES (
+                    v_out_id,
+                    '1',
+                    rec.detalle,
+                    rec.valor,
+                    case when rec.iva is true then v_iva_general else 0 end,
+                    rec.concepto_id,
+                    rec.concepto_causacion
+                );
+
+            ELSE
                 -- Solo insertar si la persona aplica retencion
                 IF aplica_retencion(v_persona_id, rec.tipo_retencion_id::integer) THEN
-                    SELECT COALESCE(SUM(
-                        CASE WHEN rec.base_sobre = 'IVA' THEN
-                            CASE WHEN cc_b.iva_incluido THEN
-                                acc_b.valor - (acc_b.valor / (1 + (v_iva_general / 100)))
-                            WHEN cc_b.iva THEN
-                                acc_b.valor * (v_iva_general / 100)
-                            ELSE 0 END
-                        ELSE
-                            acc_b.valor
-                        END
-                    ), 0) INTO v_val_ret
-                    FROM afiliados_afiliado_concepto_causacion acc_b
-                    JOIN afiliados_concepto_causacion cc_b ON cc_b.id = acc_b.concepto_id
-                    JOIN afiliados_concepto_causacion_retenciones m2m ON m2m.conceptocausacion_id = cc_b.id
-                    WHERE acc_b.afiliado_id = v_afiliado_id
-                    AND cc_b.activo = true
-                    AND NOT cc_b.es_retencion
-                    AND m2m.tiporetencion_id = rec.tipo_retencion_id;
-
-                    v_val_ret := ROUND((v_val_ret * (rec.porcentaje / 100.0)), 2);
+                    v_val_ret := calcular_valor_retencion_afiliado(
+                        v_afiliado_id,
+                        rec.tipo_retencion_id::integer,
+                        rec.porcentaje,
+                        v_iva_general
+                    );
 
                     -- Insertar con valor NEGATIVO en el detalle del cupon
                     INSERT INTO afiliados_detalle_cupones (
@@ -401,25 +344,7 @@ BEGIN
                         rec.concepto_causacion
                     );
                 END IF;
-            ELSE
-                -- Concepto normal (positivo)
-                INSERT INTO afiliados_detalle_cupones (
-                    cupon_id,
-                    cantidad,
-                    detalle,
-                    valor,
-                    piva,
-                    concepto_id,
-                    concepto_causacion_id
-                ) VALUES (
-                    v_out_id,
-                    '1',
-                    rec.detalle,
-                    rec.valor,
-                    case when rec.iva is true then v_iva_general else 0 end,
-                    rec.concepto_id,
-                    rec.concepto_causacion
-                );
+               
             END IF;
 
         END LOOP;

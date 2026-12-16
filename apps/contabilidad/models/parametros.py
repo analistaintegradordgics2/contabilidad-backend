@@ -43,9 +43,15 @@ class TipoRetencion(models.Model):
         choices=[
             ('SUBTOTAL', 'Sobre el subtotal'),
             ('IVA', 'Sobre el IVA'),
+            ('RETENCION', 'Sobre otra retención'),
         ],
         default='SUBTOTAL',
-        help_text="Indica si se calcula sobre el subtotal o sobre el IVA"
+        help_text="Indica la base usada para calcular la retención"
+    )
+    tipo_retencion_base = models.ForeignKey(
+        'self', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='retenciones_dependientes',
+        help_text="Retención que se toma como base cuando base_sobre es RETENCION"
     )
     cuenta_contable = models.ForeignKey(
         'contabilidad.Mayor', on_delete=models.PROTECT,
@@ -56,6 +62,14 @@ class TipoRetencion(models.Model):
 
     class Meta:
         db_table = 'contabilidad_tipos_retenciones'
+
+    def clean(self):
+        super().clean()
+        if self.tipo_retencion_base_id and self.tipo_retencion_base_id == self.id:
+            from django.core.exceptions import ValidationError
+            raise ValidationError({
+                'tipo_retencion_base': 'Una retención no puede calcularse sobre sí misma.'
+            })
 
 class TipoElectronica(models.IntegerChoices):
     FACTURA = 1, 'Factura electrónica'

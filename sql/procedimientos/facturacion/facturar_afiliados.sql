@@ -72,7 +72,8 @@ BEGIN
                 'es_retencion',         cc.es_retencion,
                 'tipo_retencion_id',    cc.tipo_retencion_id,
                 'porcentaje',           COALESCE(acc.porcentaje, tr.porcentaje_defecto, 0),
-                'base_sobre',           COALESCE(tr.base_sobre, 'SUBTOTAL')
+                'base_sobre',           COALESCE(tr.base_sobre, 'SUBTOTAL'),
+                'tipo_retencion_base_id', tr.tipo_retencion_base_id
             )) AS conceptos
         FROM afiliados_afiliado_concepto_causacion acc
         JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
@@ -112,7 +113,8 @@ BEGIN
                 'es_retencion',         cc.es_retencion,
                 'tipo_retencion_id',    cc.tipo_retencion_id,
                 'porcentaje',           COALESCE(acc.porcentaje, tr.porcentaje_defecto, 0),
-                'base_sobre',           COALESCE(tr.base_sobre, 'SUBTOTAL')
+                'base_sobre',           COALESCE(tr.base_sobre, 'SUBTOTAL'),
+                'tipo_retencion_base_id', tr.tipo_retencion_base_id
             )) AS conceptos
         FROM afiliados_afiliado_concepto_causacion acc
         JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
@@ -149,59 +151,13 @@ BEGIN
                 'detalle',  (c->>'nombre') || COALESCE(': ' || (c->>'detalle'), ''),
                 'piva',     CASE WHEN (c->>'iva')::boolean THEN v_iva_general::numeric ELSE 0 END,
                 'valor',    CASE WHEN (c->>'es_retencion')::boolean THEN
-                                -1 * ROUND(
-                                    ((c->>'porcentaje')::numeric / 100.0) * (
-                                        SELECT COALESCE(SUM(
-                                            CASE WHEN (cb->>'base_sobre') = 'IVA' THEN
-                                                CASE
-                                                    WHEN (cb->>'iva_incluido')::boolean THEN
-                                                        (cb->>'valor')::numeric - ((cb->>'valor')::numeric / (1 + (v_iva_general::numeric/100)))
-                                                    WHEN (cb->>'iva')::boolean THEN
-                                                        (cb->>'valor')::numeric * (v_iva_general::numeric/100)
-                                                    ELSE 0
-                                                END
-                                            ELSE
-                                                (cb->>'valor')::numeric
-                                            END
-                                        ), 0)
-                                        FROM json_array_elements(rec.conceptos) AS cb
-                                        WHERE NOT (cb->>'es_retencion')::boolean
-                                        AND EXISTS (
-                                            SELECT 1 FROM afiliados_concepto_causacion_retenciones m2m
-                                            WHERE m2m.conceptocausacion_id = (cb->>'cc_id')::integer
-                                            AND m2m.tiporetencion_id = (c->>'tipo_retencion_id')::integer
-                                        )
-                                    ), 2
-                                )
+                                -1 * calcular_valor_retencion(c, rec.conceptos, v_iva_general)
                             ELSE (c->>'valor')::numeric END,
                 'orden',    ordinality
             ) ORDER BY ordinality),
             COALESCE(SUM(
                 CASE WHEN (c->>'es_retencion')::boolean THEN
-                    -1 * ROUND(
-                        ((c->>'porcentaje')::numeric / 100.0) * (
-                            SELECT COALESCE(SUM(
-                                CASE WHEN (cb->>'base_sobre') = 'IVA' THEN
-                                    CASE
-                                        WHEN (cb->>'iva_incluido')::boolean THEN
-                                            (cb->>'valor')::numeric - ((cb->>'valor')::numeric / (1 + (v_iva_general::numeric/100)))
-                                        WHEN (cb->>'iva')::boolean THEN
-                                            (cb->>'valor')::numeric * (v_iva_general::numeric/100)
-                                        ELSE 0
-                                    END
-                                ELSE
-                                    (cb->>'valor')::numeric
-                                END
-                            ), 0)
-                            FROM json_array_elements(rec.conceptos) AS cb
-                            WHERE NOT (cb->>'es_retencion')::boolean
-                            AND EXISTS (
-                                SELECT 1 FROM afiliados_concepto_causacion_retenciones m2m
-                                WHERE m2m.conceptocausacion_id = (cb->>'cc_id')::integer
-                                AND m2m.tiporetencion_id = (c->>'tipo_retencion_id')::integer
-                            )
-                        ), 2
-                    )
+                    -1 * calcular_valor_retencion(c, rec.conceptos, v_iva_general)
                 ELSE (c->>'valor')::numeric END
             ), 0),
             COALESCE(
@@ -254,30 +210,7 @@ BEGIN
                 'concepto_id',   (c->>'concepto_id')::integer,
                 'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
                 'valor_db',      CASE WHEN (c->>'es_retencion')::boolean THEN
-                                    ROUND(
-                                        ((c->>'porcentaje')::numeric / 100.0) * (
-                                            SELECT COALESCE(SUM(
-                                                CASE WHEN (cb->>'base_sobre') = 'IVA' THEN
-                                                    CASE
-                                                        WHEN (cb->>'iva_incluido')::boolean THEN
-                                                            (cb->>'valor')::numeric - ((cb->>'valor')::numeric / (1 + (v_iva_general::numeric/100)))
-                                                        WHEN (cb->>'iva')::boolean THEN
-                                                            (cb->>'valor')::numeric * (v_iva_general::numeric/100)
-                                                        ELSE 0
-                                                    END
-                                                ELSE
-                                                    (cb->>'valor')::numeric
-                                                END
-                                            ), 0)
-                                            FROM json_array_elements(rec.conceptos) AS cb
-                                            WHERE NOT (cb->>'es_retencion')::boolean
-                                            AND EXISTS (
-                                                SELECT 1 FROM afiliados_concepto_causacion_retenciones m2m
-                                                WHERE m2m.conceptocausacion_id = (cb->>'cc_id')::integer
-                                                AND m2m.tiporetencion_id = (c->>'tipo_retencion_id')::integer
-                                            )
-                                        ), 2
-                                    )
+                                    calcular_valor_retencion(c, rec.conceptos, v_iva_general)
                                  ELSE 0 END,
                 'valor_cr',      CASE WHEN (c->>'es_retencion')::boolean THEN 0 ELSE (c->>'valor')::numeric END,
                 'cc_id', null, 'base', 0, 'docref', ''
@@ -394,30 +327,7 @@ BEGIN
             v_facturacion_id,
             (c->>'acc_id')::integer,
             CASE WHEN (c->>'es_retencion')::boolean THEN
-                ROUND(
-                    ((c->>'porcentaje')::numeric / 100.0) * (
-                        SELECT COALESCE(SUM(
-                            CASE WHEN (cb->>'base_sobre') = 'IVA' THEN
-                                CASE
-                                    WHEN (cb->>'iva_incluido')::boolean THEN
-                                        (cb->>'valor')::numeric - ((cb->>'valor')::numeric / (1 + (v_iva_general::numeric/100)))
-                                    WHEN (cb->>'iva')::boolean THEN
-                                        (cb->>'valor')::numeric * (v_iva_general::numeric/100)
-                                    ELSE 0
-                                END
-                            ELSE
-                                (cb->>'valor')::numeric
-                            END
-                        ), 0)
-                        FROM json_array_elements(rec.conceptos) AS cb
-                        WHERE NOT (cb->>'es_retencion')::boolean
-                        AND EXISTS (
-                            SELECT 1 FROM afiliados_concepto_causacion_retenciones m2m
-                            WHERE m2m.conceptocausacion_id = (cb->>'cc_id')::integer
-                            AND m2m.tiporetencion_id = (c->>'tipo_retencion_id')::integer
-                        )
-                    ), 2
-                )
+                calcular_valor_retencion(c, rec.conceptos, v_iva_general)
             ELSE (c->>'valor')::numeric END
         FROM json_array_elements(rec.conceptos) c;
 

@@ -28,7 +28,7 @@ class CiudadViewSet(viewsets.ModelViewSet):
             request=request,
             filtro={'nombre__icontains': 'search'},
             model=self.get_queryset(),
-            values=['id', 'nombre'],
+            values=['id', 'nombre','coddane'],
             limit=10
         ))
 

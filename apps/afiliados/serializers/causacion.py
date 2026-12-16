@@ -35,6 +35,7 @@ class ConceptoCausacionSerializer(serializers.ModelSerializer):
                 'nombre': instance.tipo_retencion.nombre,
                 'porcentaje_defecto': instance.tipo_retencion.porcentaje_defecto,
                 'base_sobre': instance.tipo_retencion.base_sobre,
+                'tipo_retencion_base_id': instance.tipo_retencion.tipo_retencion_base_id,
             }
 
         representation['retenciones'] = [
@@ -43,6 +44,7 @@ class ConceptoCausacionSerializer(serializers.ModelSerializer):
                 'nombre': r.nombre,
                 'porcentaje_defecto': r.porcentaje_defecto,
                 'base_sobre': r.base_sobre,
+                'tipo_retencion_base_id': r.tipo_retencion_base_id,
             }
             for r in instance.retenciones.all()
         ]

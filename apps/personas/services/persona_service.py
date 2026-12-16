@@ -119,8 +119,6 @@ class PersonaService:
         tipos.discard(None)
 
         for ptp in PersonaTipoPersona.objects.filter(persona=persona).exclude(tipo_persona__in=tipos):
-            # BaseModel define un campo llamado ``delete``; usar el queryset
-            # evita que dicho campo oculte el método delete() de la instancia.
             PersonaTipoPersona.objects.filter(pk=ptp.pk).delete()
 
         existentes = set(

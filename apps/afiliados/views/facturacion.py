@@ -1,11 +1,12 @@
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework import status
+from rest_framework import status, serializers
 
 from apps.afiliados.serializers.causacion import ConceptoCausacionSerializer
 from apps.afiliados.models.causacion import ConceptoCausacion, AfiliadoConceptoCausacion
 from apps.afiliados.services.facturacion_service import AfiliadoFacturacionService
+from apps.contabilidad.models.parametros import TipoRetencion
 
 class AfiliadoCausacionViewSet(viewsets.ModelViewSet):
     queryset = ConceptoCausacion.objects.all()
@@ -13,10 +14,53 @@ class AfiliadoCausacionViewSet(viewsets.ModelViewSet):
     pagination_class = None
 
     def perform_create(self, serializer):
-        serializer.save(uc=self.request.user)
+        tipo_base = self._obtener_retencion_base(serializer.validated_data)
+        concepto = serializer.save(uc=self.request.user)
+        self._guardar_retencion_base(concepto, tipo_base)
 
     def perform_update(self, serializer):
-        serializer.save(um=self.request.user)
+        tipo_base = self._obtener_retencion_base(serializer.validated_data)
+        concepto = serializer.save(um=self.request.user)
+        self._guardar_retencion_base(concepto, tipo_base)
+
+    def _obtener_retencion_base(self, datos):
+        """La base es una propiedad del tipo de retención, no del concepto."""
+        base_id = self.request.data.get('tipo_retencion_base_id')
+        tipo = datos.get('tipo_retencion')
+        if not datos.get('es_retencion') or not tipo:
+            return None
+
+        if tipo.base_sobre == 'RETENCION' and not base_id:
+            raise serializers.ValidationError({
+                'tipo_retencion_base_id': 'Seleccione la retención base para este tipo de retención.'
+            })
+
+        if not base_id:
+            return None
+
+        try:
+            base_id = int(base_id)
+            tipo_base = TipoRetencion.objects.get(pk=base_id, activo=True)
+        except (TypeError, ValueError, TipoRetencion.DoesNotExist):
+            raise serializers.ValidationError({
+                'tipo_retencion_base_id': 'Seleccione una retención base válida.'
+            })
+
+        if tipo_base.id == tipo.id:
+            raise serializers.ValidationError({
+                'tipo_retencion_base_id': 'La retención base debe ser diferente.'
+            })
+        return tipo_base
+
+    def _guardar_retencion_base(self, concepto, tipo_base):
+        if not tipo_base:
+            return
+
+        tipo = concepto.tipo_retencion
+        tipo.base_sobre = 'RETENCION'
+        tipo.tipo_retencion_base = tipo_base
+        tipo.full_clean()
+        tipo.save(update_fields=['base_sobre', 'tipo_retencion_base'])
 
 
     @action(methods=['POST'], detail=False, url_path='facturar_afiliados')
@@ -51,4 +95,4 @@ class AfiliadoCausacionViewSet(viewsets.ModelViewSet):
 
       
 
-    
+
