@@ -17,6 +17,7 @@ from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 import io, re, unicodedata
 from config import settings
+from apps.parametros.services.logo_service import FondoLogoNoRemovido, procesar_logo
 from apps.parametros.services.parametrizacion_service import ParametrizacionService
 # Create your views here.
 class ProcesoViewSet(viewsets.ModelViewSet):
@@ -124,31 +125,25 @@ class ParametrosViewSet(viewsets.ModelViewSet):
         path_logo = os.path.join(destino, filename_logo)
         path_inicio = os.path.join(destino, filename_inicio)
         try:
-            archivo.seek(0)
-            files = {'image_file': (archivo.name, archivo.read(), archivo.content_type)}
-            logo_sin_bg = requests.post(
-                'https://api.remove.bg/v1.0/removebg',
-                files=files,
-                data={'size': 'preview'},
-                headers={'X-Api-Key': settings.REMOVE_BG_API_KEY},
+            logo_png = procesar_logo(archivo)
+            with open(path_logo, "wb") as out:
+                out.write(logo_png)
+        except FondoLogoNoRemovido:
+            return Response(
+                {"msg": "No se pudo quitar el fondo del logo. Use una imagen con fondo uniforme o transparente."},
+                status=status.HTTP_400_BAD_REQUEST
             )
-            if logo_sin_bg.status_code == requests.codes.ok:
-                with open(path_logo, 'wb') as out:
-                    out.write(logo_sin_bg.content)
-            else:
-                error_detail = logo_sin_bg.json().get("errors", [{"title": "Unknown error"}])[0].get("title")
-                return Response({"error": f"Error en Remove.bg: {error_detail}"},status=502)
-            
-        except Exception as e:
+        except Exception:
             return Response(
                 {"error": "Error procesando imagen"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-            
-        with open(path_inicio, "wb+") as f:
+
+        archivo.seek(0)
+        with open(path_inicio, "wb") as f:
             for chunk in archivo.chunks():
                 f.write(chunk)
-                        
+
         # Actualizar/crear parámetros
         parametros_data = [
             ("nombre_logo_empresa", filename_logo, "Nombre del logo de la empresa"),
