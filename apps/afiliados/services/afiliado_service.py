@@ -1,7 +1,10 @@
 from apps.afiliados.models.afiliado import Afiliado
 from apps.afiliados.models.causacion import AfiliadoConceptoCausacion
 from django.db import transaction
+from django.db.models import Q
 from apps.afiliados.models.causacion import FacturacionAfiliados
+from apps.personas.models.persona import Persona
+from apps.utils.render import Render
 import pdb
 
 class AfiliadoService:
@@ -107,3 +110,104 @@ class AfiliadoService:
             queryset = FacturacionAfiliados.objects.filter(mes=mes, anio=anio, afiliado__activo=True)
 
         return queryset
+
+    @staticmethod
+    def exportar(request_data=None):
+        params = request_data or {}
+        estado = params.get('estado')
+        search = (params.get('search') or '').strip()
+
+        queryset = (
+            Persona.objects.filter(
+                personas_tipos_personas_persona__tipo_persona__nombre__iexact='Afiliado'
+            )
+            .distinct()
+            .prefetch_related(
+                'afiliado_persona__tipo_contrato',
+                'afiliado_persona__aplicativo',
+                'afiliado_persona__afiliado_concepto_causacion__concepto',
+            )
+        )
+
+        if search:
+            queryset = queryset.filter(
+                Q(documento__icontains=search)
+                | Q(n_completo__icontains=search)
+                | Q(email__icontains=search)
+            )
+
+        model = []
+
+        for persona in queryset:
+            afiliado = persona.afiliado_persona.first()
+
+            if estado == 1 and (not afiliado or not afiliado.activo):
+                continue
+            if estado == 2 and (not afiliado or afiliado.activo):
+                continue
+
+            if afiliado:
+                estado_texto = 'ACTIVO' if afiliado.activo else 'INACTIVO'
+                tipo_contrato = afiliado.tipo_contrato.nombre if afiliado.tipo_contrato else ''
+                aplicativo = afiliado.aplicativo.nombre if afiliado.aplicativo else ''
+                fecha_inicio = afiliado.fecha_inicio.strftime('%Y-%m-%d') if afiliado.fecha_inicio else ''
+                fecha_fin = afiliado.fecha_fin.strftime('%Y-%m-%d') if afiliado.fecha_fin else ''
+                porc_reajuste = float(afiliado.porc_reajuste) if afiliado.porc_reajuste is not None else 0
+                fecha_reajuste = afiliado.fecha_reajuste.strftime('%Y-%m-%d') if afiliado.fecha_reajuste else ''
+                conceptos = list(afiliado.afiliado_concepto_causacion.all())
+            else:
+                estado_texto = 'INACTIVO'
+                tipo_contrato = ''
+                aplicativo = ''
+                fecha_inicio = ''
+                fecha_fin = ''
+                porc_reajuste = ''
+                fecha_reajuste = ''
+                conceptos = []
+
+            conceptos_list = []
+            for conc in conceptos:
+                valor = float(conc.valor) if conc.valor is not None else 0
+                if conc.concepto and conc.concepto.es_retencion:
+                    valor = -abs(valor)
+                conceptos_list.append({
+                    'concepto': conc.concepto.nombre if conc.concepto else '',
+                    'detalle': conc.detalle or '',
+                    'porcentaje': float(conc.porcentaje) if conc.porcentaje is not None else 0,
+                    'valor': valor,
+                    'facturar': 'SI' if conc.facturar else 'NO',
+                })
+
+            row = {
+                'documento': persona.documento or '',
+                'nombre': persona.n_completo or '',
+                'correo': persona.email or '',
+                'estado': estado_texto,
+                'tipo_contrato': tipo_contrato,
+                'aplicativo': aplicativo,
+                'fecha_inicio': fecha_inicio,
+                'fecha_fin': fecha_fin,
+                'porcentaje_reajuste': porc_reajuste,
+                'fecha_reajuste': fecha_reajuste,
+            }
+
+            if conceptos_list:
+                row['conceptos'] = conceptos_list
+
+            model.append(row)
+
+        if not model:
+            model.append({
+                'documento': '',
+                'nombre': '',
+                'correo': '',
+                'estado': '',
+                'tipo_contrato': '',
+                'aplicativo': '',
+                'fecha_inicio': '',
+                'fecha_fin': '',
+                'porcentaje_reajuste': '',
+                'fecha_reajuste': '',
+            })
+
+        return Render.export_excel(model, 'Listado de afiliados')

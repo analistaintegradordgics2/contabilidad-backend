@@ -74,6 +74,10 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
         serializer = AfiliadoListSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @action(methods=['POST'], detail=False, url_path='exportar')
+    def exportar(self, request, *args, **kwargs):
+        return AfiliadoService.exportar(request.data)
+
     @action(methods=['get'], detail=False, url_path='history/(?P<id>[^/.]+)')
     def history(self, request, id=None):
        

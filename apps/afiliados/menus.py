@@ -11,6 +11,7 @@ AFILIADOS_ACCIONES = [
     {"codigo": "editar", "nombre": "Parametrizar / Editar"},
     {"codigo": "cambio_estado", "nombre": "Cambio de Estado"},
     {"codigo": "bitacora", "nombre": "Bitácora"},
+    {"codigo": "exportar", "nombre": "Exportar"},
 ]
 
 FACTURACION_ACCIONES = [
@@ -30,6 +31,13 @@ RECAUDOS_ACCIONES = [
     {"codigo": "contabilizar", "nombre": "Contabilizar"},
     {"codigo": "parametros", "nombre": "Parámetros"},
     {"codigo": "editar_detalle", "nombre": "Editar Detalle"},
+]
+
+REAJUSTES_ACCIONES = [
+    {"codigo": "reajustar", "nombre": "Reajustar"},
+    {"codigo": "imprimir", "nombre": "Imprimir"},
+    {"codigo": "exportar", "nombre": "Exportar"},
+    {"codigo": "parametros", "nombre": "Parámetros"},
 ]
 
 GRUPO = "Afiliados"
@@ -77,6 +85,14 @@ MENUS = [
                 "ruta": "recaudos",
                 "orden": "4",
                 "acciones": RECAUDOS_ACCIONES,
+            },
+            {
+                "codigo": "reajustes",
+                "titulo": "Reajustes",
+                "permiso": "view_menu_afiliados_reajustes",
+                "ruta": "reajustes",
+                "orden": "5",
+                "acciones": REAJUSTES_ACCIONES,
             },
 
         ]
