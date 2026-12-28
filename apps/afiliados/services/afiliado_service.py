@@ -28,10 +28,11 @@ class AfiliadoService:
                 AfiliadoConceptoCausacion.objects.create(
                     afiliado=afiliado,
                     concepto_id=conc['concepto'],
-                    valor=conc['valor'],
-                    detalle=conc['detalle'],
+                    valor=conc.get('valor', 0),
+                    detalle=conc.get('detalle'),
                     uc=self._usuario,
-                    facturar=conc.get('facturar', False)
+                    facturar=conc.get('facturar', False),
+                    porcentaje=conc.get('porcentaje')
                 )
 
             return afiliado
@@ -67,12 +68,14 @@ class AfiliadoService:
                             afiliado=afiliado
                         ).first()
                         if obj:
-                            obj.concepto_id = conc['concepto']
-                            obj.valor = conc['valor']
-                            obj.detalle = conc['detalle']
-                            obj.porcentaje = conc.get('porcentaje', None)
+                            concepto_id = conc.get('concepto', obj.concepto_id)
+                            porcentaje = obj.porcentaje if concepto_id == obj.concepto_id else None
+                            obj.concepto_id = concepto_id
+                            obj.valor = conc.get('valor', obj.valor)
+                            obj.detalle = conc.get('detalle', obj.detalle)
+                            obj.porcentaje = conc.get('porcentaje', porcentaje)
                             obj.um = self._usuario
-                            obj.facturar = conc.get('facturar', False)
+                            obj.facturar = conc.get('facturar', obj.facturar)
                             obj.save()
                             ids_conceptos_enviados.append(id_conc_causacion)
 
@@ -81,17 +84,23 @@ class AfiliadoService:
                         nuevo_concepto = AfiliadoConceptoCausacion.objects.create(
                             afiliado=afiliado,
                             concepto_id=conc['concepto'],
-                            valor=conc['valor'],
-                            detalle=conc['detalle'],
+                            valor=conc.get('valor', 0),
+                            detalle=conc.get('detalle'),
                             porcentaje=conc.get('porcentaje', None),
                             uc=self._usuario, # Guardamos quién creó esta fila
                             facturar=conc.get('facturar', False)
                         )
                         ids_conceptos_enviados.append(nuevo_concepto.id)
 
-                # Borramos cualquier concepto en la BD que NO haya sido enviado en este JSON usando .delete() individual para señales
-                for conc_del in AfiliadoConceptoCausacion.objects.filter(afiliado=afiliado).exclude(id__in=ids_conceptos_enviados):
-                    conc_del.delete()
+                conceptos_a_eliminar = AfiliadoConceptoCausacion.objects.filter(
+                    afiliado=afiliado
+                ).exclude(pk__in=ids_conceptos_enviados)
+
+                # Evitar el borrado en cascada de los detalles de facturación.
+                if conceptos_a_eliminar.filter(afiliado_concepto_causacion__isnull=False).exists():
+                    raise ValueError('No se pueden eliminar conceptos de causación que ya tienen facturación asociada.')
+
+                conceptos_a_eliminar.delete()
 
         return afiliado
     

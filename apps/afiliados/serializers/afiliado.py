@@ -1,9 +1,10 @@
 from rest_framework import serializers
 from apps.personas.models.persona import PersonaTipoPersona, Persona
 from apps.afiliados.models import Afiliado
-from apps.afiliados.serializers.causacion import AfiliadoConceptoCausacionSerializer
-
-import pdb
+from apps.afiliados.models.afiliado import ModalidadReajuste, TipoReajuste
+from apps.afiliados.serializers.causacion import (
+    AfiliadoConceptoCausacionEntradaSerializer, AfiliadoConceptoCausacionSerializer,
+)
 
 class AfiliadoResumenSerializer(serializers.ModelSerializer):
 
@@ -47,11 +48,41 @@ class AfiliadoResumenSerializer(serializers.ModelSerializer):
         return representation
 
 class AfiliadoModelSerializer(AfiliadoResumenSerializer):
-    conceptos_causacion = serializers.ListField(
-        child=serializers.DictField(),
-        write_only=True,
-        required=False
+    conceptos_causacion = AfiliadoConceptoCausacionEntradaSerializer(
+        many=True, write_only=True, required=False
     )
+
+    def validate(self, attrs):
+        actual = self.instance or Afiliado()
+        tipo = attrs.get('tipo_reajuste', actual.tipo_reajuste)
+        modalidad = attrs.get('modalidad_reajuste', actual.modalidad_reajuste)
+
+        if tipo == TipoReajuste.IPC:
+            requeridos = ('porc_reajuste', 'puntos_ipc')
+            limpiar = ('modalidad_reajuste', 'valor_reajuste')
+        elif modalidad == ModalidadReajuste.VALOR:
+            requeridos = ('valor_reajuste',)
+            limpiar = ('porc_reajuste', 'puntos_ipc')
+        elif modalidad == ModalidadReajuste.PORCENTAJE:
+            requeridos = ('porc_reajuste',)
+            limpiar = ('valor_reajuste', 'puntos_ipc')
+        else:
+            raise serializers.ValidationError({
+                'modalidad_reajuste': 'Seleccione VALOR o PORCENTAJE.'
+            })
+
+        errores = {
+            campo: 'Este campo es obligatorio para el reajuste seleccionado.'
+            for campo in requeridos
+            if attrs.get(campo, getattr(actual, campo)) is None
+        }
+        if errores:
+            raise serializers.ValidationError(errores)
+
+        for campo in limpiar:
+            if campo in attrs or getattr(actual, campo) is not None:
+                attrs[campo] = None
+        return attrs
 
     def to_representation(self, instance):
         if not instance:

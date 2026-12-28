@@ -51,6 +51,21 @@ class ConceptoCausacionSerializer(serializers.ModelSerializer):
             
         return representation
 
+class AfiliadoConceptoCausacionEntradaSerializer(serializers.Serializer):
+    id = serializers.IntegerField(required=False, allow_null=True)
+    concepto = serializers.IntegerField(min_value=1)
+    valor = serializers.DecimalField(max_digits=18, decimal_places=None, required=False)
+    detalle = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    porcentaje = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, allow_null=True)
+    facturar = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        # En un PATCH también se pueden agregar conceptos nuevos.
+        if 'concepto' not in attrs and not attrs.get('id'):
+            raise serializers.ValidationError({'concepto': 'Seleccione un concepto de causación.'})
+        return attrs
+
+
 class AfiliadoConceptoCausacionSerializer(serializers.ModelSerializer):
 
     nombreConcepto = serializers.SerializerMethodField('get_n_concepto', read_only=True)
