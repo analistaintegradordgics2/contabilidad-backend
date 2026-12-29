@@ -74,6 +74,10 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
         serializer = AfiliadoListSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @action(methods=['POST'], detail=False, url_path='exportar')
+    def exportar(self, request, *args, **kwargs):
+        return AfiliadoService.exportar(request.data)
+
     @action(methods=['get'], detail=False, url_path='history/(?P<id>[^/.]+)')
     def history(self, request, id=None):
        
@@ -87,7 +91,11 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
             {'db': 'aplicativo_id',    'label': 'Aplicativo', 'nombre_relacion': 'nombre'},
             {'db': 'fecha_inicio',     'label': 'Fecha Inicio'},
             {'db': 'fecha_fin',        'label': 'Fecha Fin'},
+            {'db': 'tipo_reajuste',    'label': 'Tipo de reajuste'},
+            {'db': 'modalidad_reajuste', 'label': 'Modalidad de reajuste'},
             {'db': 'porc_reajuste',    'label': '% Reajuste'},
+            {'db': 'puntos_ipc',       'label': 'Puntos IPC'},
+            {'db': 'valor_reajuste',   'label': 'Valor de reajuste'},
             {'db': 'fecha_reajuste',   'label': 'Fecha Reajuste'},
             {'db': 'activo',           'label': 'Estado'},
             {'db': 'history_date',     'label': 'fecha_bitacora'},
@@ -102,6 +110,7 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
                 'campos': [
                     {'db': 'concepto_id', 'label': 'Concepto', 'nombre_relacion': 'nombre'},
                     {'db': 'valor',       'label': 'Valor'},
+                    {'db': 'valor_ant', 'label': 'Valor anterior'},
                     {'db': 'detalle',     'label': 'Detalle'},
                     {'db': 'porcentaje',  'label': 'Porcentaje'},
                     {'db': 'facturar',    'label': 'Facturar'},
