@@ -111,6 +111,7 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
                     {'db': 'concepto_id', 'label': 'Concepto', 'nombre_relacion': 'nombre'},
                     {'db': 'valor',       'label': 'Valor'},
                     {'db': 'valor_ant', 'label': 'Valor anterior'},
+                    {'db': 'porcentaje_reajuste', 'label': '% Reajuste aplicado'},
                     {'db': 'detalle',     'label': 'Detalle'},
                     {'db': 'porcentaje',  'label': 'Porcentaje'},
                     {'db': 'facturar',    'label': 'Facturar'},

@@ -37,6 +37,7 @@ class AfiliadoConceptoCausacion(BaseModel):
     concepto = models.ForeignKey(ConceptoCausacion, on_delete=models.CASCADE, related_name='concepto_concepto_causacion')
     valor = models.DecimalField(max_digits=18, decimal_places=2)
     valor_ant = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    porcentaje_reajuste = models.DecimalField(max_digits=19, decimal_places=2, null=True, blank=True)
     detalle = models.TextField(blank=True, null=True)
     porcentaje = models.DecimalField(max_digits=18, decimal_places=2, blank=True, null=True)
     facturar = models.BooleanField(default=False)

@@ -1,0 +1,79 @@
+{% load humanize %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>{{ model.titulo }}</title>
+  <style>
+    body { font: 12px Arial, sans-serif; }
+    .encabezado { text-align: center; position: relative; min-height: 75px; }
+    .encabezado img { position: absolute; left: 0; max-width: 165px; max-height: 70px; }
+    h1 { font-size: 16px; margin: 5px 0; }
+    table.tdata { width: 100%; border-collapse: collapse; margin-top: 15px; table-layout: fixed; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { padding: 7px 5px; border: 1px solid lightgray; text-align: left; word-wrap: break-word; }
+    th { background-color: #e9ecef; font-weight: bold; }
+    .resumen { page-break-inside: avoid; font-weight: bold; }
+    .numero { text-align: right; }
+    .fecha { width: 9%; text-align: center; }
+    .documento { width: 11%; }
+    .porcentaje { width: 7%; text-align: right; }
+    .monto { width: 12%; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="encabezado">
+    {% if empresa.logo %}<img src="{{ empresa.logo }}" alt="">{% endif %}
+    <strong>{{ empresa.nombre|default:"" }}</strong>
+    {% if empresa.nit %}<br>NIT {{ empresa.nit }}{% endif %}
+    {% if empresa.direccion %}<br>{{ empresa.direccion }}{% endif %}
+    <h1>{{ model.titulo|upper }}</h1>
+    {{ model.periodo }} del {{ model.fecha_desde|date:"d/m/Y" }} al {{ model.fecha_hasta|date:"d/m/Y" }}
+  </div>
+  <table class="tdata">
+    <thead>
+      <tr>
+        <th class="documento">Documento</th>
+        <th>Afiliado</th>
+        <th class="fecha">Fecha de vencimiento</th>
+        <th class="fecha">Último reajuste</th>
+        <th class="monto">Valor</th>
+        <th class="porcentaje">Porcentaje</th>
+        <th class="monto">Nuevo valor</th>
+        {% if model.reajustados %}<th class="fecha">Fecha de reajuste</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for fila in data %}
+      <tr>
+        <td>{{ fila.documento|default:"—" }}</td>
+        <td>{{ fila.afiliado }}</td>
+        <td class="fecha">{{ fila.fecha_fin|date:"d/m/Y" }}</td>
+        <td class="fecha">{{ fila.ultimo_reajuste|date:"d/m/Y"|default:"—" }}</td>
+        <td class="numero">{{ fila.valor|floatformat:2|intcomma }}</td>
+        <td class="numero">{% if fila.porcentaje != None %}{{ fila.porcentaje|floatformat:2 }} %{% else %}Valor fijo{% endif %}</td>
+        <td class="numero"><strong>{{ fila.nuevo_valor|floatformat:2|intcomma }}</strong></td>
+        {% if model.reajustados %}<td class="fecha">{{ fila.fecha_reajuste|date:"d/m/Y" }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <table class="tdata resumen">
+    <tbody>
+      <tr>
+        <th>Total de afiliados</th>
+        <th class="numero">Valor actual total</th>
+        <th class="numero">Nuevo valor total</th>
+        <th class="numero">Diferencia</th>
+      </tr>
+      <tr>
+        <td>{{ totales.total_afiliados }}</td>
+        <td class="numero">{{ totales.total_valor_actual|floatformat:2|intcomma }}</td>
+        <td class="numero">{{ totales.total_valor_nuevo|floatformat:2|intcomma }}</td>
+        <td class="numero">{{ totales.diferencia|floatformat:2|intcomma }}</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>
