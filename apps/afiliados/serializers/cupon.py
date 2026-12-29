@@ -1,5 +1,6 @@
 from apps.afiliados.serializers.afiliado import AfiliadoModelSerializer, AfiliadoResumenSerializer
 from rest_framework import serializers
+from django.db.models import Case, When, Value, IntegerField
 from apps.afiliados.models.cupon import Cupon, DetalleCupones
 from apps.contabilidad.serializers.concepto import ConceptosSerializer
 import pdb
@@ -21,7 +22,17 @@ class DetalleCuponModelSerializer(serializers.ModelSerializer):
         return val
 
 class CuponSinGenerarModelSerializer(AfiliadoModelSerializer):
-    pass
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        saldo = getattr(instance, 'saldo_anterior', 0) or 0
+        if saldo:
+            representation['conceptos_causacion'].insert(0, {
+                'id': 'saldo-anterior',
+                'nombreConcepto': 'SALDO ANTERIOR',
+                'detalle': 'SALDO ANTERIOR',
+                'valor': float(saldo),
+            })
+        return representation
 
 class CuponGeneradoModelSerializer(serializers.ModelSerializer):
     retefuente = serializers.SerializerMethodField()
@@ -30,9 +41,19 @@ class CuponGeneradoModelSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Cupon
-        fields = ('id','fecha','numero','nombre','direccion','telefono','ciudad','subtotal','iva','gran_total','fecha1','fecha2','pfecha2','valor1','valor2','detalle_cupones', 'descuento', 'retefuente', 'reteiva', 'reteica')
+        fields = ('id','fecha','numero','nombre','direccion','telefono','ciudad','subtotal','saldo','iva','gran_total','fecha1','fecha2','pfecha2','valor1','valor2','detalle_cupones', 'descuento', 'retefuente', 'reteiva', 'reteica')
 
-    detalle_cupones = DetalleCuponModelSerializer(many=True)
+    detalle_cupones = serializers.SerializerMethodField()
+
+    def get_detalle_cupones(self, obj):
+        detalles = obj.detalle_cupones.annotate(
+            orden_saldo=Case(
+                When(concepto__isnull=True, concepto_causacion__isnull=True,
+                     detalle='SALDO ANTERIOR', then=Value(0)),
+                default=Value(1), output_field=IntegerField(),
+            )
+        ).order_by('orden_saldo', 'id')
+        return DetalleCuponModelSerializer(detalles, many=True, context=self.context).data
 
     def get_retefuente(self, obj):
         val = obj.retefuente or 0

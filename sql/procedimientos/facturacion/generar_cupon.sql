@@ -49,6 +49,9 @@ DECLARE
     v_mes_id integer;
     v_anio_id integer;
     v_val_ret numeric;
+    v_cuenta_concepto bigint;
+    v_saldo_anterior numeric;
+    v_columna_saldo text;
 BEGIN
 
     -- Parametros
@@ -57,6 +60,11 @@ BEGIN
     SELECT valor::integer INTO v_dia1_cobro_conrecargo FROM parametros_parametros WHERE parametro = 'dia1_cobro_conrecargo';
     SELECT valor INTO v_porc_recargo1 FROM parametros_parametros WHERE parametro = 'porc_recargo1';
     SELECT valor::numeric INTO v_iva_general FROM parametros_parametros WHERE parametro = 'iva_general';
+    IF in_mes NOT BETWEEN 1 AND 12 OR in_mes IS NULL THEN
+        RAISE EXCEPTION 'Mes inválido: %', in_mes;
+    END IF;
+    v_columna_saldo := CASE WHEN in_mes = 1 THEN 'sali'
+        ELSE 'sal' || lpad((in_mes - 1)::text, 2, '0') END;
 
     SELECT
 	    COALESCE(ctd.numero,0),
@@ -87,6 +95,19 @@ BEGIN
         IF v_persona_id IS NULL THEN
             RAISE EXCEPTION 'Afiliado % no existe o no esta activo', v_afiliado_id;
         END IF;
+
+        -- Se usa el primer concepto asignado, según el orden de creación (id).
+        SELECT cc.mayor_id INTO v_cuenta_concepto
+        FROM afiliados_afiliado_concepto_causacion acc
+        JOIN afiliados_concepto_causacion cc ON cc.id = acc.concepto_id
+        WHERE acc.afiliado_id = v_afiliado_id
+        ORDER BY acc.id
+        LIMIT 1;
+
+        EXECUTE format(
+            'SELECT COALESCE(SUM(%I), 0) FROM contabilidad_saldosnits WHERE personas_id = $1 AND mayor_id = $2 AND anio = $3',
+            v_columna_saldo
+        ) INTO v_saldo_anterior USING v_persona_id, v_cuenta_concepto, in_anio;
 
         select 
             (case when pc.id = 1 then 
@@ -211,7 +232,7 @@ BEGIN
         AND aplica_retencion(v_persona_id, tr.id::integer);
 
         v_total_retenciones := v_retefuente + v_reteiva + v_reteica;
-        v_gtotal := v_subtotal + v_iva - v_total_retenciones;
+        v_gtotal := v_subtotal + v_iva - v_total_retenciones + v_saldo_anterior;
 
         -- Fechas y valores
         v_fecha1 := make_date(in_anio, in_mes, v_dia_cobro_sinrecargo);
@@ -248,7 +269,8 @@ BEGIN
             unica_fecha,
             retefuente,
             reteiva,
-            reteica
+            reteica,
+            saldo
         ) VALUES (
             CURRENT_DATE,
             v_numero_cupon,
@@ -273,8 +295,16 @@ BEGIN
             false,
             v_retefuente,
             v_reteiva,
-            v_reteica
+            v_reteica,
+            v_saldo_anterior
         ) RETURNING id, numero INTO v_out_id, v_out_numero;
+
+        IF v_saldo_anterior <> 0 THEN
+            INSERT INTO afiliados_detalle_cupones
+                (cupon_id, cantidad, detalle, valor, piva, concepto_id, concepto_causacion_id)
+            VALUES
+                (v_out_id, '1', 'SALDO ANTERIOR', v_saldo_anterior, 0, NULL, NULL);
+        END IF;
 
         -- Insertar detalle cupon
         FOR rec IN (

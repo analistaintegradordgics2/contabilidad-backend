@@ -373,7 +373,7 @@
                 {% for detalle in cupon.detalle_cupones %}
                 <tr>
                     <td>
-                        <strong>{{ detalle.concepto.codigo_nombre }}</strong><br>
+                        <strong>{{ detalle.concepto.codigo_nombre|default:detalle.detalle }}</strong><br>
                     </td>
                     <td class="text-right">
                         ${{ detalle.valor|intcomma }}
@@ -425,6 +425,12 @@
                         <td class="total-label">Subtotal</td>
                         <td class="total-value">${{ cupon.subtotal|intcomma }}</td>
                     </tr>
+                    {% if cupon.saldo %}
+                    <tr>
+                        <td class="total-label">Saldo anterior</td>
+                        <td class="total-value">${{ cupon.saldo|intcomma }}</td>
+                    </tr>
+                    {% endif %}
                     <tr>
                         <td class="total-label">Descuento</td>
                         <td class="total-value">

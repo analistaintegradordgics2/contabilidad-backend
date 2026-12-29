@@ -1,4 +1,5 @@
 from apps.afiliados.models.afiliado import Afiliado
+from apps.afiliados.models.causacion import AfiliadoConceptoCausacion
 from apps.parametros.models.parametrizacion import Parametros
 from apps.contabilidad.services.tipodocumento_service import TipoDocumentoService
 from apps.parametros.services.parametrizacion_service import ParametrizacionService
@@ -9,6 +10,9 @@ from apps.parametros.services.empresa_service import EmpresaService
 from apps.utils.render import Render
 from apps.afiliados.serializers.cupon import CuponImprimirModelSerializer
 from django.utils import timezone
+from django.db.models import OuterRef, Subquery, Sum, Value, DecimalField
+from django.db.models.functions import Coalesce
+from apps.contabilidad.models.saldo import SaldosNits
 import pdb, requests
 
 class CuponService:
@@ -17,6 +21,19 @@ class CuponService:
     def listar(params:dict, sin_generar=False):
 
         if sin_generar:
+            mes = int(params.get('mes'))
+            if not 1 <= mes <= 12:
+                raise ValueError('El mes debe estar entre 1 y 12.')
+            columna_saldo = 'sali' if mes == 1 else f'sal{mes - 1:02d}'
+            primera_cuenta = AfiliadoConceptoCausacion.objects.filter(
+                afiliado_id=OuterRef('pk'),
+            ).order_by('id').values('concepto__mayor_id')[:1]
+            saldos = (SaldosNits.objects.filter(
+                personas_id=OuterRef('persona_id'), mayor_id=OuterRef('cuenta_primer_concepto'),
+                anio=params.get('año'),
+            ).order_by().values('personas_id').annotate(
+                total=Sum(columna_saldo)
+            ).values('total')[:1])
             # Filtrar los cupones que no se han generado en el mes y anio indicados
             queryset = Afiliado.objects.filter(activo=True).exclude(
                 id__in=Cupon.objects.filter(
@@ -24,7 +41,10 @@ class CuponService:
                     anio__nombre=params.get('año'),
                     estado=True
                 ).values('afiliado_id')
-            )
+            ).annotate(cuenta_primer_concepto=Subquery(primera_cuenta)).annotate(saldo_anterior=Coalesce(
+                Subquery(saldos), Value(0),
+                output_field=DecimalField(max_digits=18, decimal_places=2),
+            ))
 
         else:
             # Filtrar los cupones que se han generado en el mes y anio indicados
@@ -110,7 +130,7 @@ class CuponService:
                 "eliminar": False,
                 "observacion": None,
                 "detalle": list(map(lambda x: {
-                    "concepto": x.concepto.id,
+                    "concepto": x.concepto.id if x.concepto else None,
                     "detalle": x.detalle,
                     "valor": int(x.valor),
                     "sancion": False
@@ -161,4 +181,3 @@ class CuponService:
 
         cupon.save()
 
-    
