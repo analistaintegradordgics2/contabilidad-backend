@@ -93,6 +93,10 @@ class AfiliadoCausacionViewSet(viewsets.ModelViewSet):
 
         return Response({'data': resultado, 'status': 200})
 
+    @action(methods=['POST'], detail=False, url_path='exportar')
+    def exportar(self, request, *args, **kwargs):
+        return AfiliadoFacturacionService.exportar(request.data)
+
       
 
 

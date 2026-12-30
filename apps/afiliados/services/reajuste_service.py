@@ -33,6 +33,8 @@ class ReajusteService:
                 raise ValueError(f'Afiliado {afiliado.pk}: {campo} no aplica a su modalidad.')
 
         parametros = {campo: datos.get(campo, getattr(afiliado, campo)) for campo in campos}
+        if afiliado.tipo_reajuste == TipoReajuste.IPC and datos.get('porc_reajuste') is None:
+            parametros['porc_reajuste'] = afiliado.porc_reajuste
         if None in parametros.values():
             raise ValueError(f'Afiliado {afiliado.pk}: faltan parámetros de reajuste.')
 
@@ -56,11 +58,21 @@ class ReajusteService:
         primero = cls._conceptos(OuterRef('pk')).values('valor')[:1]
         afiliados = Afiliado.objects.filter(
             activo=True, fecha_fin__range=(fecha_desde, fecha_hasta),
-        ).annotate(valor=Subquery(primero)).filter(valor__isnull=False).order_by('nombre', 'id')
+        ).select_related('persona').annotate(valor=Subquery(primero)).filter(valor__isnull=False).order_by('nombre', 'id')
 
         for afiliado in afiliados:
             afiliado.porcentaje, afiliado.nuevo_valor = cls._calcular(afiliado, afiliado.valor)
             yield afiliado
+
+    @classmethod
+    def listar_reajustados(cls, fecha_desde, fecha_hasta):
+        primero = cls._conceptos(OuterRef('afiliado_id')).values('pk')[:1]
+        return AfiliadoConceptoCausacion.objects.filter(
+            pk=Subquery(primero),
+            afiliado__activo=True,
+            valor_ant__isnull=False,
+            afiliado__fecha_reajuste__range=(fecha_desde, fecha_hasta),
+        ).select_related('afiliado__persona').order_by('afiliado__nombre', 'afiliado_id')
 
     @classmethod
     @transaction.atomic
@@ -83,9 +95,12 @@ class ReajusteService:
 
             porcentaje, nuevo_valor = cls._calcular(afiliado, concepto.valor, datos)
             concepto.valor_ant = concepto.valor
+            concepto.porcentaje_reajuste = porcentaje
             concepto.valor = nuevo_valor
             concepto.um = usuario
-            concepto.save(update_fields=['valor_ant', 'valor', 'um', 'modified'])
+            concepto.save(update_fields=[
+                'valor_ant', 'porcentaje_reajuste', 'valor', 'um', 'modified',
+            ])
 
             afiliado.fecha_fin += relativedelta(months=12)
             afiliado.fecha_reajuste = fecha

@@ -65,6 +65,10 @@ class CuponViewSet(ModelViewSetClass):
         except Exception as e:
             return Response({'msg': f"Error inesperado: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
         return result
+
+    @action(methods=['POST'], detail=False, url_path='exportar')
+    def exportar(self, request, *args, **kwargs):
+        return CuponService.exportar(request.data)
     
     @action(methods=['POST'], detail=False, url_path='boton-pago')
     def boton_pago(self, request, *args, **kwargs):

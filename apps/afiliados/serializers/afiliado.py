@@ -2,6 +2,7 @@ from rest_framework import serializers
 from apps.personas.models.persona import PersonaTipoPersona, Persona
 from apps.afiliados.models import Afiliado
 from apps.afiliados.models.afiliado import ModalidadReajuste, TipoReajuste
+from apps.parametros.models.parametrizacion import Parametros
 from apps.afiliados.serializers.causacion import (
     AfiliadoConceptoCausacionEntradaSerializer, AfiliadoConceptoCausacionSerializer,
 )
@@ -52,13 +53,29 @@ class AfiliadoModelSerializer(AfiliadoResumenSerializer):
         many=True, write_only=True, required=False
     )
 
+    def _obtener_ipc_general(self):
+        valor = Parametros.objects.filter(
+            parametro='ipc_general', activo=True
+        ).values_list('valor', flat=True).first()
+        try:
+            return serializers.DecimalField(max_digits=18, decimal_places=2).run_validation(
+                (valor or '').strip().replace(',', '.')
+            )
+        except serializers.ValidationError:
+            raise serializers.ValidationError({
+                'porc_reajuste': 'Configure un porcentaje válido en el parámetro ipc_general.'
+            })
+
     def validate(self, attrs):
         actual = self.instance or Afiliado()
         tipo = attrs.get('tipo_reajuste', actual.tipo_reajuste)
         modalidad = attrs.get('modalidad_reajuste', actual.modalidad_reajuste)
 
         if tipo == TipoReajuste.IPC:
-            requeridos = ('porc_reajuste', 'puntos_ipc')
+            requeridos = ('puntos_ipc',)
+            conservar = self.partial and self.instance is not None and 'porc_reajuste' not in attrs
+            if not conservar and not attrs.get('porc_reajuste'):
+                attrs['porc_reajuste'] = self._obtener_ipc_general()
             limpiar = ('modalidad_reajuste', 'valor_reajuste')
         elif modalidad == ModalidadReajuste.VALOR:
             requeridos = ('valor_reajuste',)
@@ -113,7 +130,7 @@ class AfiliadoListSerializer(serializers.ModelSerializer):
             afiliado_obj = obj.afiliado_persona.first()
             if not afiliado_obj:
                 return {}
-            return AfiliadoModelSerializer(afiliado_obj).data
+            return AfiliadoModelSerializer(afiliado_obj, context=self.context).data
         except Exception:
             return {}
     
