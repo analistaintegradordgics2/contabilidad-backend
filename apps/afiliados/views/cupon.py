@@ -7,6 +7,8 @@ from rest_framework import status
 from apps.afiliados.models.cupon import Cupon
 import pdb
 from apps.parametros.serializers.parametrizacion import ParametrosModelSerializer
+from apps.parametros.models.parametrizacion import Parametros
+from decimal import Decimal, InvalidOperation
 
 class CuponViewSet(ModelViewSetClass):
     queryset = Cupon.objects.filter(estado=True)
@@ -29,7 +31,18 @@ class CuponViewSet(ModelViewSetClass):
         
         cupones = CuponService.listar(request.GET, sin_generar)
         
-        serializer = self.get_serializer(cupones, many=True)
+        context = self.get_serializer_context()
+        if sin_generar:
+            parametro = Parametros.objects.filter(parametro='iva_general').values_list('valor', flat=True).first()
+            try:
+                tasa = Decimal(str(parametro))
+                if not tasa.is_finite() or tasa < 0:
+                    raise InvalidOperation
+            except (InvalidOperation, TypeError, ValueError):
+                return Response({'msg': 'Configure el parámetro de IVA general antes de consultar los cupones sin generar.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            context.update({'iva_general': tasa, 'iva_cupon': True})
+        serializer = self.get_serializer(cupones, many=True, context=context)
         return Response(serializer.data)
     
     @action(methods=['GET'], detail=False, url_path='parametros')

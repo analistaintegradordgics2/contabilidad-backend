@@ -138,6 +138,7 @@ class AfiliadoService:
                 personas_tipos_personas_persona__tipo_persona__nombre__iexact='Afiliado'
             )
             .distinct()
+            .order_by(Lower('n_completo').asc(nulls_last=True), 'id')
             .prefetch_related(
                 'afiliado_persona__tipo_contrato',
                 'afiliado_persona__aplicativo',

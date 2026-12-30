@@ -126,7 +126,10 @@ class AfiliadoModelSerializer(AfiliadoResumenSerializer):
                     if not concepto.activo or concepto.es_retencion or not aplica_iva:
                         continue
                     importe = item.valor or Decimal('0')
-                    iva = (importe - importe / (1 + tasa)) if concepto.iva_incluido else importe * tasa
+                    # Cupones calcula IVA sobre el valor, incluso cuando el
+                    # concepto lo incluye; facturación extrae el IVA incluido.
+                    incluido = concepto.iva_incluido and not self.context.get('iva_cupon', False)
+                    iva = (importe - importe / (1 + tasa)) if incluido else importe * tasa
                     representation['conceptos_causacion'].append({
                         'id': f'iva-{item.pk}',
                         'nombreConcepto': 'IVA',

@@ -10,6 +10,7 @@ from apps.afiliados.serializers.facturacion import FacturacionAfiliadosSerialize
 from apps.utils.history import getCombinedHistory
 from apps.afiliados.models.causacion import AfiliadoConceptoCausacion
 from django.core.management.base import CommandError
+from django.db.models.functions import Lower
 from rest_framework.parsers import MultiPartParser, FormParser
 from zipfile import BadZipFile, ZipFile
 from xml.etree.ElementTree import ParseError
@@ -162,7 +163,9 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], url_path='personas')
     def personas(self, request, *args, **kwargs):
-        queryset = Persona.objects.filter(personas_tipos_personas_persona__tipo_persona__nombre__iexact='Afiliado')
+        queryset = Persona.objects.filter(
+            personas_tipos_personas_persona__tipo_persona__nombre__iexact='Afiliado'
+        ).order_by(Lower('n_completo').asc(nulls_last=True), 'id')
         serializer = AfiliadoListSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
