@@ -161,4 +161,129 @@ class CuponService:
 
         cupon.save()
 
+    @staticmethod
+    def _obtener_ciudad_y_telefono(persona):
+        if not persona:
+            return '', ''
+        telefono_obj = persona.telefonos_personas.exclude(eliminado=True).first()
+        direccion_obj = persona.direcciones_personas.exclude(eliminado=True).first()
+        telefono = telefono_obj.valor if telefono_obj else ''
+        ciudad = direccion_obj.ciudad.nombre if direccion_obj and direccion_obj.ciudad else ''
+        return ciudad, telefono
+
+    @classmethod
+    def exportar(cls, request_data=None):
+        params = request_data or {}
+        mes = params.get('mes')
+        anio = params.get('año') or params.get('anio')
+        sin_generar = params.get('sin_generar', False)
+        if isinstance(sin_generar, str):
+            sin_generar = sin_generar.lower() == 'true'
+
+        model = []
+
+        if sin_generar:
+            queryset = (
+                Afiliado.objects.filter(activo=True)
+                .exclude(
+                    id__in=Cupon.objects.filter(
+                        mes=mes,
+                        anio__nombre=anio,
+                        estado=True
+                    ).values('afiliado_id')
+                )
+                .select_related('persona', 'tipo_contrato')
+                .prefetch_related(
+                    'persona__telefonos_personas',
+                    'persona__direcciones_personas__ciudad',
+                    'afiliado_concepto_causacion__concepto',
+                )
+            )
+            for afiliado in queryset:
+                persona = afiliado.persona
+                ciudad, telefono = cls._obtener_ciudad_y_telefono(persona)
+                conceptos = afiliado.afiliado_concepto_causacion.all()
+                conceptos_list = []
+                total = 0.0
+                for conc in conceptos:
+                    valor = float(conc.valor) if conc.valor is not None else 0.0
+                    if conc.concepto and conc.concepto.es_retencion:
+                        valor = -abs(valor)
+                    total += valor
+                    # conceptos_list.append({
+                    #     'concepto': conc.concepto.nombre if conc.concepto else '',
+                    #     'detalle': conc.detalle or '',
+                    #     'valor': valor,
+                    # })
+
+                row = {
+                    'documento': persona.documento if persona and persona.documento else '',
+                    'afiliado': persona.n_completo if persona and persona.n_completo else '',
+                    'tipo_contrato': afiliado.tipo_contrato.nombre if afiliado.tipo_contrato else '',
+                    'ciudad': ciudad,
+                    'telefono': telefono,
+                    'total': total,
+                }
+                if conceptos_list:
+                    row['conceptos'] = conceptos_list
+                model.append(row)
+
+            if not model:
+                model.append({
+                    'documento': '',
+                    'afiliado': '',
+                    'tipo_contrato': '',
+                    'ciudad': '',
+                    'telefono': '',
+                    'total': 0.0,
+                })
+            nombre = f'Cupones sin generar {mes}-{anio}'
+        else:
+            queryset = (
+                Cupon.objects.filter(mes=mes, anio__nombre=anio, estado=True)
+                .prefetch_related(
+                    'detalle_cupones__concepto',
+                    'detalle_cupones__concepto_causacion',
+                )
+            )
+            for cupon in queryset:
+                detalles = cupon.detalle_cupones.all()
+                conceptos_list = []
+                for det in detalles:
+                    valor = float(det.valor) if det.valor is not None else 0.0
+                    if (det.concepto_causacion and det.concepto_causacion.es_retencion) or valor < 0:
+                        valor = -abs(valor)
+                    # conceptos_list.append({
+                    #     'concepto': det.concepto.nombre if det.concepto else '',
+                    #     'detalle': det.detalle or '',
+                    #     'valor': valor,
+                    # })
+
+                row = {
+                    'numero_cupon': cupon.numero or '',
+                    'afiliado': cupon.nombre or '',
+                    'direccion': cupon.direccion or '',
+                    'ciudad': cupon.ciudad or '',
+                    'fecha': cupon.fecha.strftime('%Y-%m-%d') if cupon.fecha else '',
+                    'telefono': cupon.telefono or '',
+                    'total': float(cupon.gran_total) if cupon.gran_total is not None else 0.0,
+                }
+                if conceptos_list:
+                    row['conceptos'] = conceptos_list
+                model.append(row)
+
+            if not model:
+                model.append({
+                    'numero_cupon': '',
+                    'afiliado': '',
+                    'direccion': '',
+                    'ciudad': '',
+                    'fecha': '',
+                    'telefono': '',
+                    'total': 0.0,
+                })
+            nombre = f'Cupones de afiliados {mes}-{anio}'
+
+        return Render.export_excel(model, nombre)
+
     
