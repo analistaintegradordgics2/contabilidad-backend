@@ -2,6 +2,7 @@ from apps.afiliados.models.afiliado import Afiliado
 from apps.afiliados.models.causacion import AfiliadoConceptoCausacion
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from apps.afiliados.models.causacion import FacturacionAfiliados
 from apps.personas.models.persona import Persona
 from apps.utils.render import Render
@@ -117,7 +118,9 @@ class AfiliadoService:
 
         if sin_facturar:
             # Filtrar los afiliados que no se han facturado en el mes y anio indicados
-            queryset = Afiliado.objects.filter(activo=True).exclude(afiliado_facturacion__mes=mes, afiliado_facturacion__anio=anio)
+            queryset = Afiliado.objects.filter(activo=True).exclude(
+                afiliado_facturacion__mes=mes, afiliado_facturacion__anio=anio
+            ).order_by(Lower('persona__n_completo').asc(nulls_last=True), 'id')
         else:
             # Filtrar los afiliados que se han facturado en el mes y anio indicados
             queryset = FacturacionAfiliados.objects.filter(mes=mes, anio=anio, afiliado__activo=True)

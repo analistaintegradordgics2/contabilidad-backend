@@ -11,7 +11,7 @@ from apps.utils.render import Render
 from apps.afiliados.serializers.cupon import CuponImprimirModelSerializer
 from django.utils import timezone
 from django.db.models import OuterRef, Subquery, Sum, Value, DecimalField
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Lower
 from apps.contabilidad.models.saldo import SaldosNits
 import pdb, requests
 
@@ -44,7 +44,7 @@ class CuponService:
             ).annotate(cuenta_primer_concepto=Subquery(primera_cuenta)).annotate(saldo_anterior=Coalesce(
                 Subquery(saldos), Value(0),
                 output_field=DecimalField(max_digits=18, decimal_places=2),
-            ))
+            )).order_by(Lower('persona__n_completo').asc(nulls_last=True), 'id')
 
         else:
             # Filtrar los cupones que se han generado en el mes y anio indicados
