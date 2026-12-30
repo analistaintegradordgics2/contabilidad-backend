@@ -9,6 +9,13 @@ from decimal import Decimal
 
 
 class IvaAfiliadoSerializerTest(SimpleTestCase):
+    def test_porcentaje_retencion_con_cuatro_decimales(self):
+        serializer = AfiliadoConceptoCausacionEntradaSerializer(data={'concepto': 1, 'porcentaje': '0.966'})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data['porcentaje'], Decimal('0.9660'))
+        serializer = AfiliadoConceptoCausacionEntradaSerializer(data={'concepto': 1, 'porcentaje': '0.12345'})
+        self.assertFalse(serializer.is_valid())
+
     def test_iva_no_es_obligatorio_y_acepta_heredar(self):
         for iva in (False, None):
             serializer = AfiliadoConceptoCausacionEntradaSerializer(data={'concepto': 1, 'iva': iva})

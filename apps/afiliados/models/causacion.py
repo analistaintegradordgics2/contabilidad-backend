@@ -39,7 +39,7 @@ class AfiliadoConceptoCausacion(BaseModel):
     valor_ant = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
     porcentaje_reajuste = models.DecimalField(max_digits=19, decimal_places=2, null=True, blank=True)
     detalle = models.TextField(blank=True, null=True)
-    porcentaje = models.DecimalField(max_digits=18, decimal_places=2, blank=True, null=True)
+    porcentaje = models.DecimalField(max_digits=20, decimal_places=4, blank=True, null=True)
     facturar = models.BooleanField(default=False)
     iva = models.BooleanField(null=True, blank=True, default=None,
                               help_text='IVA para este afiliado; vacío conserva el IVA del concepto.')

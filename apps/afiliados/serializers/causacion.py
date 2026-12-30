@@ -56,7 +56,7 @@ class AfiliadoConceptoCausacionEntradaSerializer(serializers.Serializer):
     concepto = serializers.IntegerField(min_value=1)
     valor = serializers.DecimalField(max_digits=18, decimal_places=None, required=False)
     detalle = serializers.CharField(required=False, allow_blank=True, allow_null=True)
-    porcentaje = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, allow_null=True)
+    porcentaje = serializers.DecimalField(max_digits=20, decimal_places=4, required=False, allow_null=True)
     facturar = serializers.BooleanField(required=False)
     iva = serializers.BooleanField(required=False, allow_null=True)
 
