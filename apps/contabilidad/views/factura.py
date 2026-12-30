@@ -20,6 +20,13 @@ class EstadosFactViewSet(viewsets.ModelViewSet):
 
 class TransmisionFacturaViewSet(viewsets.ModelViewSet):
 
+    @action(methods=['post'], detail=False, url_path='exportar_facturas')
+    def exportar_facturas(self, request):
+        archivo = FacturaService.exportar_facturas(request.data)
+        if archivo is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return archivo
+
     @action(methods=['post'], detail=False, url_path='consulta_fact_electronica')
     def consulta_fact_electronica(self, request):
         try:

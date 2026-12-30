@@ -2,9 +2,50 @@ from apps.common_db.db import execute_procedure
 from apps.contabilidad.models.documento import Documentos
 from apps.parametros.models.parametrizacion import Anio, Mes
 
-import pdb
+from django.db.models import F
+from apps.utils.render import Render
 
 class FacturaService:
+
+    @staticmethod
+    def exportar_facturas(data):
+        tipo = data.get('tiposfacturas')
+        if tipo:
+            # El reporte histórico incluye también las pendientes de transmisión.
+            facturas = Documentos.objects.filter(
+                tipo_documento_id=tipo,
+                facturacion_electronica__estado_id__in=[1, 3, 6],
+            ).order_by('fecha', 'numero').values(
+                'numero', 'fecha', 'detalle', 'subtotal', 'iva', 'gtotal',
+                nombre_persona=F('personas__n_completo'),
+                email=F('personas__email'),
+                estado_fact=F('facturacion_electronica__estado__nombre'),
+                documento_generado=F('facturacion_electronica__numero_generado'),
+                observacion_electronica=F('facturacion_electronica__observacion'),
+                reteiva=F('rteiva'), reteica=F('rteica'), retefuente=F('rtefte'),
+            )
+            nombre = 'facturas_inconsistentes_rechazadas'
+        else:
+            facturas = data.get('facturas', [])
+            nombre = 'facturacion_electronica'
+
+        filas = [{
+            'Documento': f.get('numero'),
+            'Fecha': f.get('fechaf') or f.get('fecha'),
+            'Nombre': f.get('nombre_persona') if tipo else f.get('nombre'),
+            'Detalle': f.get('detalle'),
+            'Subtotal': f.get('subtotal'),
+            'IVA': f.get('iva'),
+            'Total': f.get('gtotal'),
+            'Estado': f.get('estado_fact'),
+            'Email': f.get('email'),
+            'Dian': f.get('documento_generado'),
+            'Observacion': f.get('observacion_electronica'),
+            'Reteiva': f.get('reteiva'),
+            'Reteica': f.get('reteica'),
+            'Retefuente': f.get('retefuente'),
+        } for f in facturas]
+        return Render.export_excel(filas, nombre) if filas else None
 
     @staticmethod
     def consulta_fact_electronica(data):
