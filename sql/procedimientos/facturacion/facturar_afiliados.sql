@@ -24,7 +24,7 @@ DECLARE
     v_out_id        integer;
     v_out_doc       character varying;
     v_facturacion_id integer;
-    v_periodo       varchar(7);
+    v_periodo       text;
     v_detalle_facturacion text;
     v_tiene_retencion boolean;
 BEGIN
@@ -47,7 +47,9 @@ BEGIN
     END IF;
 
     v_fecha := MAKE_DATE(in_anio, in_mes, 1);
-    v_periodo := LPAD(in_mes::text, 2, '0') || '/' || in_anio::text;
+    v_periodo := (ARRAY['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+                        'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'])[in_mes]
+                 || ' ' || in_anio::text;
 
     -- For principal - una fila por cada grupo a facturar
     -- Agrupados:    GROUP BY tipo_factura_id (agrupar=true)
@@ -149,7 +151,8 @@ BEGIN
             json_agg(json_build_object(
                 'concepto', (c->>'concepto_id')::integer,
                 'cantidad', 1,
-                'detalle',  (c->>'nombre') || COALESCE(': ' || (c->>'detalle'), ''),
+                'detalle',  LEFT(COALESCE(NULLIF(BTRIM(c->>'detalle'), ''), c->>'nombre', 'Facturacion'),
+                                 300 - LENGTH(v_periodo) - 3) || ' - ' || v_periodo,
                 'piva',     CASE WHEN (c->>'iva')::boolean THEN v_iva_general::numeric ELSE 0 END,
                 'valor',    CASE WHEN (c->>'es_retencion')::boolean THEN
                                 -1 * calcular_valor_retencion(c, rec.conceptos, v_iva_general)
@@ -200,7 +203,7 @@ BEGIN
                 'mayor_id',      v_cta_clientes::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   1,
-                'detalle',       COALESCE(v_detalle_facturacion, 'Facturacion') || ' - Periodo ' || v_periodo,
+                'detalle',       COALESCE(v_detalle_facturacion, 'Facturacion') || ' - ' || v_periodo,
                 'valor_db',      v_subtotal + v_iva_total,
                 'valor_cr',      0,
                 'cc_id', null, 'base', 0, 'docref', ''
@@ -215,7 +218,7 @@ BEGIN
                 'mayor_id',      (c->>'mayor_id')::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
-                'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
+                'detalle',       COALESCE(NULLIF(BTRIM(c->>'detalle'), ''), c->>'nombre', 'Facturacion') || ' - ' || v_periodo,
                 'valor_db',      (c->>'valor')::numeric + CASE
                                     WHEN NOT (c->>'iva')::boolean THEN 0
                                     WHEN (c->>'iva_incluido')::boolean THEN
@@ -237,7 +240,7 @@ BEGIN
                                       ELSE v_cta_clientes::integer END,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
-                'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
+                'detalle',       COALESCE(NULLIF(BTRIM(c->>'detalle'), ''), c->>'nombre', 'Facturacion') || ' - ' || v_periodo,
                 'valor_db',      CASE WHEN (c->>'es_retencion')::boolean THEN
                                     calcular_valor_retencion(c, rec.conceptos, v_iva_general)
                                  ELSE 0 END,
@@ -254,7 +257,7 @@ BEGIN
                 'mayor_id',      (c->>'cta_iva_id')::integer,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
-                'detalle',       'IVA ' || COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
+                'detalle',       'IVA ' || COALESCE(NULLIF(BTRIM(c->>'detalle'), ''), c->>'nombre', 'Facturacion') || ' - ' || v_periodo,
                 'valor_db',      0,
                 'valor_cr',      CASE
                                     WHEN (c->>'iva_incluido')::boolean
@@ -292,7 +295,7 @@ BEGIN
             0::numeric,
             0::numeric,
             0::numeric,
-            COALESCE(v_detalle_facturacion, 'Facturacion') || ' - Periodo ' || v_periodo,
+            LEFT(COALESCE(v_detalle_facturacion, 'Facturacion'), 254 - LENGTH(v_periodo) - 3) || ' - ' || v_periodo,
             in_usuario_id::integer,
             NULL::integer,
             NULL::integer,
