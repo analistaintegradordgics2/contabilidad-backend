@@ -3,12 +3,12 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.db.models import Q
+from django.db import transaction
 
 from apps.utils.ModelViewSetClass import ModelViewSetClass
 from apps.personas.models.persona import Persona, PersonaTipoPersona
 from apps.personas.models.contacto import Telefono, Direccion
 from apps.personas.serializers.persona import PersonaModelSerializer, ArchivoPersonaSerializer
-from apps.public.models import Archivo
 
 from .selectors import (
     select_all_personas,
@@ -242,9 +242,19 @@ class PersonaViewSet(ModelViewSetClass):
 
     @action(detail=True, methods=['POST'], url_path='upload_perfil')
     def upload_perfil(self, request, *args, **kwargs):
-        if request.data['id_img_actual'] != 'null':
-            obj_archivo = Archivo.objects.filter(id=int(request.data['id_img_actual'])).delete()
         serializer = ArchivoPersonaSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save(persona_id=kwargs['pk'], uc=request.user, tipo=request.data['tipo'] )
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        persona = self.get_object()
+        tipo = request.data['tipo']
+        id_actual = request.data.get('id_img_actual')
+        with transaction.atomic():
+            archivo = serializer.save(persona_id=persona.pk, uc=request.user, tipo=tipo)
+            if id_actual and id_actual != 'null':
+                persona.archivos.filter(pk=id_actual, tipo=tipo).delete()
+        return Response({
+            'id': archivo.pk,
+            'name': archivo.name,
+            'src': archivo.src.name,
+            'url': archivo.src.url,
+            'tipo': archivo.tipo,
+        }, status=status.HTTP_201_CREATED)

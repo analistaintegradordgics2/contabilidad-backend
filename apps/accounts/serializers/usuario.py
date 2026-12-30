@@ -106,17 +106,21 @@ class UsuariosSerializer(serializers.ModelSerializer):
 
     archivo = serializers.SerializerMethodField('get_archivo', read_only=True)
     def get_archivo(self, obj):
-        try:
-            persona = Persona.objects.filter(usuario_id=obj.id).first()
-            archivo = persona.archivos.filter(delete=None, tipo="PERFIL").values(
-                "content_type_id", "id", "name", "object_id", "tipo", "src",
-                url=Concat(Value(settings.MEDIA_URL), F('src'))
-            ).first()
-            if archivo is not None:
-                return archivo
+        persona = Persona.objects.filter(usuario_id=obj.id).first()
+        if not persona:
             return {"id": None, "url": None}
-        except Exception:
+        archivo = persona.archivos.filter(delete__isnull=True, tipo="PERFIL").order_by('-id').first()
+        if not archivo or not archivo.src:
             return {"id": None, "url": None}
+        return {
+            "content_type_id": archivo.content_type_id,
+            "id": archivo.id,
+            "name": archivo.name,
+            "object_id": archivo.object_id,
+            "tipo": archivo.tipo,
+            "src": archivo.src.name,
+            "url": archivo.src.url,
+        }
 
     n_completo = serializers.SerializerMethodField('get_n_completo', read_only=True)
     def get_n_completo(self, obj):

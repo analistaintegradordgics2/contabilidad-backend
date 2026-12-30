@@ -6,13 +6,13 @@ CRUD = [
     {"codigo": "eliminar", "nombre": "Eliminar"},
 ]
 
-GRUPO = "Directorio de personas"
+GRUPO = "Gestion de Archivo"
 
 MENUS = [
     {
         "codigo": "directorio_personas",
-        "titulo": "Directorio de Personas",
-        "grupo": "Directorio de personas",
+        "titulo": "Gestion de Archivo",
+        "grupo": "Gestion de Archivo",
         "icono": "gestionarchivos.png",
         "permiso": "view_menu_directorio_personas",
         "ruta": "PersonaListar",

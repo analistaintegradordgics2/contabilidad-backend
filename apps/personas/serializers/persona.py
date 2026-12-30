@@ -76,7 +76,7 @@ class ArchivoPersonaSerializer(serializers.Serializer):
         obj_persona = get_object_or_404(Persona, pk=kwargs['persona_id'])
         t1 = Archivo(content_object=obj_persona, uc=kwargs['uc'], tipo=kwargs['tipo'], **self.context['archivo'])
         t1.save()
-        return obj_persona.archivos.all()
+        return t1
 
     class Meta:
         """Meta class."""
