@@ -111,7 +111,7 @@ class AfiliadoModelSerializer(AfiliadoResumenSerializer):
             #Incluir solo los conceptos con marca facturar
             conceptos_causacion = instance.afiliado_concepto_causacion.filter(facturar=True)
         else:
-            conceptos_causacion = instance.afiliado_concepto_causacion
+            conceptos_causacion = instance.afiliado_concepto_causacion.all()
             
         if conceptos_causacion.exists():
             representation['conceptos_causacion'] = AfiliadoConceptoCausacionSerializer(

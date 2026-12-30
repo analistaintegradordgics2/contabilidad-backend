@@ -41,6 +41,9 @@ class IvaAfiliadoSerializerTest(SimpleTestCase):
             def exists(self):
                 return bool(self)
 
+            def all(self):
+                return self
+
         concepto = SimpleNamespace(activo=True, es_retencion=False, iva=True,
                                    iva_incluido=True, nombre='Canon')
         items = Conceptos([
