@@ -52,6 +52,7 @@ DECLARE
     v_cuenta_concepto bigint;
     v_saldo_anterior numeric;
     v_columna_saldo text;
+    v_periodo text;
 BEGIN
 
     -- Parametros
@@ -63,6 +64,9 @@ BEGIN
     IF in_mes NOT BETWEEN 1 AND 12 OR in_mes IS NULL THEN
         RAISE EXCEPTION 'Mes inválido: %', in_mes;
     END IF;
+    v_periodo := (ARRAY['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+                        'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'])[in_mes]
+                 || ' ' || in_anio::text;
     v_columna_saldo := CASE WHEN in_mes = 1 THEN 'sali'
         ELSE 'sal' || lpad((in_mes - 1)::text, 2, '0') END;
 
@@ -312,6 +316,7 @@ BEGIN
                 acc.detalle,
                 acc.valor,
                 acc.porcentaje,
+                cc.nombre,
                 COALESCE(acc.iva, cc.iva) AS iva,
                 cc.concepto_id,
                 cc.id as concepto_causacion,
@@ -338,7 +343,7 @@ BEGIN
                 ) VALUES (
                     v_out_id,
                     '1',
-                    rec.detalle,
+                    COALESCE(NULLIF(BTRIM(rec.detalle), ''), rec.nombre, 'Concepto') || ' - ' || v_periodo,
                     rec.valor,
                     case when rec.iva is true then v_iva_general else 0 end,
                     rec.concepto_id,
@@ -367,7 +372,7 @@ BEGIN
                     ) VALUES (
                         v_out_id,
                         '1',
-                        rec.detalle,
+                        COALESCE(NULLIF(BTRIM(rec.detalle), ''), rec.nombre, 'Concepto') || ' - ' || v_periodo,
                         -1 * v_val_ret,
                         0,
                         rec.concepto_id,

@@ -41,7 +41,11 @@ class CuponViewSet(ModelViewSetClass):
             except (InvalidOperation, TypeError, ValueError):
                 return Response({'msg': 'Configure el parámetro de IVA general antes de consultar los cupones sin generar.'},
                                 status=status.HTTP_400_BAD_REQUEST)
-            context.update({'iva_general': tasa, 'iva_cupon': True})
+            context.update({
+                'iva_general': tasa,
+                'iva_cupon': True,
+                'periodo_cupon': periodo_cupon(request.GET.get('mes'), request.GET.get('año')),
+            })
         serializer = self.get_serializer(cupones, many=True, context=context)
         return Response(serializer.data)
     
