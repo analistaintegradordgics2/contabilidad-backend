@@ -9,11 +9,90 @@ from rest_framework.decorators import action
 from apps.afiliados.serializers.facturacion import FacturacionAfiliadosSerializer
 from apps.utils.history import getCombinedHistory
 from apps.afiliados.models.causacion import AfiliadoConceptoCausacion
+from django.core.management.base import CommandError
+from rest_framework.parsers import MultiPartParser, FormParser
+from zipfile import BadZipFile, ZipFile
+from xml.etree.ElementTree import ParseError
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def abrir_excel_migracion(archivo):
+    if not archivo or not archivo.name.lower().endswith('.xlsx'):
+        raise ValueError('Seleccione un archivo Excel .xlsx válido.')
+    if archivo.size > 5 * 1024 * 1024:
+        raise ValueError('El archivo no puede superar 5 MB.')
+    from openpyxl import load_workbook
+    with ZipFile(archivo) as paquete:
+        if sum(item.file_size for item in paquete.infolist()) > 50 * 1024 * 1024:
+            raise ValueError('El contenido del Excel supera el tamaño permitido.')
+    archivo.seek(0)
+    return load_workbook(archivo, read_only=True, data_only=True)
 
 class AfiliadoViewSet(viewsets.ModelViewSet):
     queryset = Afiliado.objects.filter(activo=True)
     serializer_class = AfiliadoModelSerializer
     pagination_class = None
+
+    @action(detail=False, methods=['post'], url_path='validar-migracion',
+            parser_classes=[MultiPartParser, FormParser])
+    def validar_migracion(self, request):
+        if not request.user.has_perm('public.view_menu_afiliados_editar'):
+            return Response({'msg': 'No tiene permiso para validar la migración de afiliados.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        archivo = request.FILES.get('archivo')
+        try:
+            from openpyxl.utils.exceptions import InvalidFileException
+            from apps.afiliados.management.commands.validar_migracion_afiliados import Command
+            from apps.afiliados.services.migracion_afiliados import crear_comprobante
+            libro = abrir_excel_migracion(archivo)
+            try:
+                informe = Command().validar(libro.active)
+            finally:
+                libro.close()
+            informe['comprobante'] = crear_comprobante(archivo, informe, request.user)
+        except ImportError:
+            return Response({'msg': 'Falta instalar openpyxl en el backend.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except CommandError as exc:
+            return Response({'msg': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError as exc:
+            return Response({'msg': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (BadZipFile, InvalidFileException, ParseError, KeyError, OSError):
+            return Response({'msg': 'No se pudo leer el archivo Excel. Verifique que sea un .xlsx válido.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(informe, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='cargar-migracion',
+            parser_classes=[MultiPartParser, FormParser])
+    def cargar_migracion(self, request):
+        if not request.user.has_perm('public.view_menu_afiliados_editar'):
+            return Response({'msg': 'No tiene permiso para cargar afiliados.'}, status=status.HTTP_403_FORBIDDEN)
+        archivo = request.FILES.get('archivo')
+        token = request.data.get('comprobante')
+        if not token:
+            return Response({'msg': 'Primero valide el archivo.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            from openpyxl.utils.exceptions import InvalidFileException
+            from apps.afiliados.services.migracion_afiliados import cargar_filas_validadas
+            libro = abrir_excel_migracion(archivo)
+            try:
+                resultado = cargar_filas_validadas(libro.active, archivo, token, request.user)
+            finally:
+                libro.close()
+        except ImportError:
+            return Response({'msg': 'Falta instalar openpyxl en el backend.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except (CommandError, ValueError) as exc:
+            return Response({'msg': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (BadZipFile, InvalidFileException, ParseError, KeyError, OSError):
+            return Response({'msg': 'No se pudo leer el archivo Excel.'}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception('Error al cargar migración de afiliados')
+            return Response({'msg': 'No se realizó la carga por un error. Revise el registro del servidor.'},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(resultado, status=status.HTTP_200_OK)
 
     def get_serializer_class(self):
         if not self.request.GET.get('sin_facturar'):
@@ -114,6 +193,7 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
                     {'db': 'detalle',     'label': 'Detalle'},
                     {'db': 'porcentaje',  'label': 'Porcentaje'},
                     {'db': 'facturar',    'label': 'Facturar'},
+                    {'db': 'iva',         'label': 'Aplica IVA'},
                 ]
             }
         ]

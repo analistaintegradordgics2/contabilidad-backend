@@ -1,22 +1,23 @@
 """Validación de migración de afiliados. No modifica registros ni archivos de entrada."""
 import json
+import hashlib
 import re
 import unicodedata
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
-from django.core.exceptions import FieldDoesNotExist, ValidationError
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import validate_email
-from django.db import connection
 from django.utils import timezone
 
 from apps.afiliados.models.afiliado import Afiliado
-from apps.afiliados.models.causacion import ConceptoCausacion
+from apps.afiliados.models.causacion import AfiliadoConceptoCausacion, ConceptoCausacion
 from apps.parametros.models.parametrizacion import Aplicativo, TipoContrato
 from apps.parametros.models.ubicacion import Ciudad
 from apps.personas.models.clasificacion import TipoPersona
+from apps.personas.models.contacto import Direccion
 from apps.personas.models.persona import Persona
 
 
@@ -32,6 +33,10 @@ def identificador(valor):
     if isinstance(valor, float) and valor.is_integer():
         return str(int(valor))
     return str(valor).strip()
+
+
+def separar_correos(valor):
+    return [correo for correo in re.split(r'[,;\s]+', str(valor or '').strip()) if correo]
 
 
 def fecha_excel(valor):
@@ -110,7 +115,7 @@ class Command(BaseCommand):
     def validar(self, hoja):
         encabezados = next(hoja.iter_rows(min_row=1, max_row=1, values_only=True), ())
         indices = {normalizar(nombre): i for i, nombre in enumerate(encabezados) if nombre}
-        requeridos = ('DOCUMENTO AFILIADO', 'DIRECCION', 'EMAILS', 'CODDANE',
+        requeridos = ('DOCUMENTO AFILIADO', 'NOMBRE AFILIADO', 'DIRECCION', 'EMAILS', 'CODDANE',
                       'CIUDAD AFILIADO', 'TIPO DE CONTRATO', 'SUBTOTAL', 'IVA', 'FECHA CREACION')
         faltantes = [campo for campo in requeridos if campo not in indices]
         if faltantes:
@@ -121,53 +126,60 @@ class Command(BaseCommand):
             return fila[indice] if indice < len(fila) else None
 
         # Los catálogos se leen una sola vez y nunca se modifican.
-        conceptos = list(ConceptoCausacion.objects.filter(activo=True, es_retencion=False).values('id', 'nombre', 'iva'))
+        conceptos = list(ConceptoCausacion.objects.filter(activo=True, es_retencion=False).order_by('id').values('id', 'nombre', 'iva', 'cta_iva_id'))
         contratos = list(TipoContrato.objects.all().values('id', 'nombre', 'activo'))
         aplicativos = list(Aplicativo.objects.filter(activo=True).values('id', 'nombre'))
         tipos_persona = list(TipoPersona.objects.filter(delete__isnull=True).values('id', 'nombre'))
         orbis = [a for a in aplicativos if normalizar(a['nombre']) == 'ORBIS']
         afiliado_tipo = [t for t in tipos_persona if normalizar(t['nombre']) in ('AFILIADO', 'AFILIADOS')]
-        try:
-            Persona._meta.get_field('emails_adicionales')
-            modelo_correo = True
-        except FieldDoesNotExist:
-            modelo_correo = False
-        with connection.cursor() as cursor:
-            columnas = {c.name for c in connection.introspection.get_table_description(cursor, Persona._meta.db_table)}
-        columna_correo = 'emails_adicionales' in columnas
         generales = []
-        generales.append('El Excel no define las condiciones de reajuste; deben acordarse antes de cargar afiliados nuevos.')
+        bloqueos = []
         if len(orbis) != 1:
-            generales.append(f'Se esperaba un aplicativo activo ORBIS; encontrados: {len(orbis)}.')
+            bloqueos.append(f'Se esperaba un aplicativo activo ORBIS; encontrados: {len(orbis)}.')
         if len(afiliado_tipo) != 1:
-            generales.append(f'Se esperaba un tipo de persona AFILIADO; encontrados: {len(afiliado_tipo)}.')
-        if not modelo_correo or not columna_correo:
-            generales.append('emails_adicionales: modelo=' + ('sí' if modelo_correo else 'no') +
-                             ', columna BD=' + ('sí' if columna_correo else 'no') +
-                             '. Revisar antes de importar correos adicionales.')
-
-        filas = [(n, fila) for n, fila in enumerate(hoja.iter_rows(min_row=2, values_only=True), 2)
-                 if any(c is not None and str(c).strip() for c in fila)]
+            bloqueos.append(f'Se esperaba un tipo de persona AFILIADO; encontrados: {len(afiliado_tipo)}.')
+        filas_con_contenido = [(n, fila) for n, fila in enumerate(hoja.iter_rows(min_row=2, values_only=True), 2)
+                              if any(c is not None and str(c).strip() for c in fila)]
+        filas = [(n, fila) for n, fila in filas_con_contenido if identificador(valor(fila, 'DOCUMENTO AFILIADO'))]
+        omitidas_sin_documento = len(filas_con_contenido) - len(filas)
         documentos = Counter(identificador(valor(f, 'DOCUMENTO AFILIADO')) for _, f in filas)
         resultados = []
         for numero_fila, fila in filas:
             doc = identificador(valor(fila, 'DOCUMENTO AFILIADO'))
             errores, alertas = [], []
             resultado = {'fila': numero_fila, 'documento': doc, 'errores': errores, 'advertencias': alertas}
+            nombre = str(valor(fila, 'NOMBRE AFILIADO') or '').strip()
+            if not nombre or len(nombre) > 100:
+                errores.append('El nombre del afiliado es obligatorio y no debe superar 100 caracteres.')
             if not doc:
                 errores.append('Falta documento; no se puede identificar la persona.')
             elif documentos[doc] > 1:
                 errores.append('Documento repetido en el Excel.')
             if doc:
-                personas = list(Persona.objects.filter(documento=doc).values('id')[:2])
+                personas = list(Persona.objects.filter(documento=doc).values('id', 'email')[:2])
                 if len(personas) != 1:
                     errores.append(f'Se esperaba una persona por documento; encontradas: {len(personas)}.')
                 else:
                     resultado['persona_id'] = personas[0]['id']
                     existentes = list(Afiliado.objects.filter(persona_id=personas[0]['id']).values_list('id', flat=True)[:2])
                     resultado['afiliados_existentes'] = existentes
+                    estado = {
+                        'persona': personas[0],
+                        'direcciones': list(Direccion.objects.filter(persona_id=personas[0]['id']).order_by('id').values(
+                            'id', 'descripcion', 'ciudad_id', 'codigo_postal', 'tipo_id', 'eliminado', 'incluir_a_factura')),
+                        'afiliados': list(Afiliado.objects.filter(persona_id=personas[0]['id']).order_by('id').values(
+                            'id', 'nombre', 'tipo_contrato_id', 'aplicativo_id', 'fecha_inicio', 'fecha_fin',
+                            'fecha_reajuste', 'tipo_reajuste', 'modalidad_reajuste', 'porc_reajuste',
+                            'puntos_ipc', 'valor_reajuste', 'activo')),
+                        'conceptos': list(AfiliadoConceptoCausacion.objects.filter(afiliado_id__in=existentes).order_by('id').values(
+                            'id', 'afiliado_id', 'concepto_id', 'valor', 'valor_ant', 'detalle', 'porcentaje', 'facturar', 'iva')),
+                    }
+                    resultado['huella_estado_actual'] = hashlib.sha256(json.dumps(
+                        estado, default=str, sort_keys=True, ensure_ascii=False
+                    ).encode('utf-8')).hexdigest()
                     if len(existentes) > 1:
                         errores.append('Hay varios afiliados para la persona; requiere revisión manual.')
+                    resultado['accion'] = 'actualizar' if existentes else 'crear'
 
             contrato = normalizar(valor(fila, 'TIPO DE CONTRATO'))
             resultado['activo'] = contrato != 'INACTIVO'
@@ -215,38 +227,54 @@ class Command(BaseCommand):
             else:
                 ciudad = ciudades[0]
                 resultado['ciudad'] = ciudad
-                ciudad_excel = normalizar(str(valor(fila, 'CIUDAD AFILIADO') or '').split('(')[0])
+                ciudad_excel = normalizar(str(valor(fila, 'CIUDAD AFILIADO') or '').split('(')[0].split(',')[0])
                 if ciudad_excel != normalizar(ciudad['nombre']):
-                    alertas.append('El nombre de ciudad del Excel difiere del catálogo DANE; se usará el catálogo para la búsqueda.')
+                    alertas.append('El nombre de ciudad del Excel difiere del catálogo DANE; el concepto se buscará con la ciudad del Excel.')
                 if iva is not None:
-                    matches = [c for c in conceptos if bool(c['iva']) == (iva > 0) and contiene_ciudad(c['nombre'], ciudad['nombre'])]
+                    matches = [c for c in conceptos if contiene_ciudad(c['nombre'], ciudad_excel)]
                     resultado['conceptos_candidatos'] = matches
                     if len(matches) != 1:
-                        errores.append(f'Se esperaba un concepto por ciudad e IVA; encontrados: {len(matches)}.')
+                        errores.append(f'Se esperaba un concepto por ciudad; encontrados: {len(matches)}.')
+                    elif iva > 0 and not matches[0]['cta_iva_id']:
+                        errores.append('El concepto no tiene cuenta de IVA; debe parametrizarse antes de aplicar IVA al afiliado.')
+                    elif len(resultado.get('afiliados_existentes', [])) == 1:
+                        asignados = list(AfiliadoConceptoCausacion.objects.filter(
+                            afiliado_id=resultado['afiliados_existentes'][0],
+                            concepto__es_retencion=False,
+                        ).order_by('id').values_list('concepto_id', flat=True))
+                        resultado['conceptos_existentes'] = asignados
+                        if asignados.count(matches[0]['id']) > 1:
+                            errores.append('El afiliado tiene el concepto duplicado; requiere revisión manual.')
+                        elif asignados and matches[0]['id'] not in asignados:
+                            errores.append('El afiliado tiene otros conceptos, pero no el concepto identificado; requiere revisión manual para evitar cobros duplicados.')
 
             direccion = str(valor(fila, 'DIRECCION') or '').strip()
             if not direccion:
                 errores.append('Falta dirección; no se deben sustituir las direcciones existentes.')
             elif len(direccion) > 255:
                 errores.append('La dirección supera 255 caracteres.')
-            correos = [e for e in re.split(r'[,;\s]+', str(valor(fila, 'EMAILS') or '').strip()) if e]
+            correos = separar_correos(valor(fila, 'EMAILS'))
             if not correos:
                 errores.append('Falta correo principal.')
-            for correo in correos:
+            for correo in correos[:1]:
                 try:
                     validate_email(correo)
                 except ValidationError:
                     errores.append('Hay un correo inválido: ' + correo)
-            if len(correos) > 1 and (not modelo_correo or not columna_correo):
-                errores.append('No está disponible emails_adicionales para guardar todos los correos.')
+            if len(correos) > 1:
+                alertas.append('Se actualizará solo el primer correo; los demás no se importarán.')
             resultado['cantidad_correos'] = len(correos)
             resultados.append(resultado)
 
         errores = sum(bool(r['errores']) for r in resultados)
+        crear = sum(not r['errores'] and r.get('accion') == 'crear' for r in resultados)
+        actualizar = sum(not r['errores'] and r.get('accion') == 'actualizar' for r in resultados)
         return {
-            'resumen': {'hoja': hoja.title, 'filas': len(resultados), 'con_errores': errores,
+            'resumen': {'hoja': hoja.title, 'filas': len(resultados), 'omitidas_sin_documento': omitidas_sin_documento, 'con_errores': errores,
                         'sin_errores_de_fila': len(resultados) - errores,
-                        'bloqueos_generales': len(generales), 'modo': 'solo lectura'},
-            'advertencias_generales': generales,
+                        'por_crear': crear, 'por_actualizar': actualizar,
+                        'bloqueos_generales': len(bloqueos), 'modo': 'solo lectura'},
+            'advertencias_generales': bloqueos + generales,
+            'bloqueos_generales': bloqueos,
             'filas': resultados,
         }

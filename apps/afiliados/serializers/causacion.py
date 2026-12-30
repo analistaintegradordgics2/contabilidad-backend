@@ -58,11 +58,18 @@ class AfiliadoConceptoCausacionEntradaSerializer(serializers.Serializer):
     detalle = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     porcentaje = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, allow_null=True)
     facturar = serializers.BooleanField(required=False)
+    iva = serializers.BooleanField(required=False, allow_null=True)
 
     def validate(self, attrs):
         # En un PATCH también se pueden agregar conceptos nuevos.
         if 'concepto' not in attrs and not attrs.get('id'):
             raise serializers.ValidationError({'concepto': 'Seleccione un concepto de causación.'})
+        if attrs.get('iva') is True and attrs.get('concepto'):
+            concepto = ConceptoCausacion.objects.filter(pk=attrs['concepto']).first()
+            if not concepto or concepto.es_retencion or not concepto.cta_iva_id:
+                raise serializers.ValidationError({
+                    'iva': 'Para aplicar IVA, el concepto debe tener una cuenta de IVA parametrizada y no ser una retención.'
+                })
         return attrs
 
 
@@ -87,4 +94,4 @@ class AfiliadoConceptoCausacionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AfiliadoConceptoCausacion
-        fields = ('id','nombreConcepto','valor','detalle','porcentaje','facturar','concepto')
+        fields = ('id','nombreConcepto','valor','detalle','porcentaje','facturar','iva','concepto')

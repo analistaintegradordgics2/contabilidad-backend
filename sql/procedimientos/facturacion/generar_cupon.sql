@@ -186,7 +186,7 @@ BEGIN
         select 
             coalesce(sum(case when not cc.es_retencion then acc.valor else 0 end), 0), 
             coalesce(sum(
-                case when not cc.es_retencion and cc.iva then acc.valor * (v_iva_general / 100) else 0 end
+                case when not cc.es_retencion and COALESCE(acc.iva, cc.iva) then acc.valor * (v_iva_general / 100) else 0 end
             ), 0)
         into v_subtotal, v_iva
         FROM afiliados_afiliado_concepto_causacion acc
@@ -312,7 +312,7 @@ BEGIN
                 acc.detalle,
                 acc.valor,
                 acc.porcentaje,
-                cc.iva,
+                COALESCE(acc.iva, cc.iva) AS iva,
                 cc.concepto_id,
                 cc.id as concepto_causacion,
                 cc.es_retencion,

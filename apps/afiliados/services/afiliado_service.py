@@ -35,6 +35,7 @@ class AfiliadoService:
                     detalle=conc.get('detalle'),
                     uc=self._usuario,
                     facturar=conc.get('facturar', False),
+                    iva=conc.get('iva'),
                     porcentaje=conc.get('porcentaje')
                 )
 
@@ -73,12 +74,14 @@ class AfiliadoService:
                         if obj:
                             concepto_id = conc.get('concepto', obj.concepto_id)
                             porcentaje = obj.porcentaje if concepto_id == obj.concepto_id else None
+                            iva = obj.iva if concepto_id == obj.concepto_id else None
                             obj.concepto_id = concepto_id
                             obj.valor = conc.get('valor', obj.valor)
                             obj.detalle = conc.get('detalle', obj.detalle)
                             obj.porcentaje = conc.get('porcentaje', porcentaje)
                             obj.um = self._usuario
                             obj.facturar = conc.get('facturar', obj.facturar)
+                            obj.iva = conc.get('iva', iva)
                             obj.save()
                             ids_conceptos_enviados.append(id_conc_causacion)
 
@@ -91,7 +94,8 @@ class AfiliadoService:
                             detalle=conc.get('detalle'),
                             porcentaje=conc.get('porcentaje', None),
                             uc=self._usuario, # Guardamos quién creó esta fila
-                            facturar=conc.get('facturar', False)
+                            facturar=conc.get('facturar', False),
+                            iva=conc.get('iva')
                         )
                         ids_conceptos_enviados.append(nuevo_concepto.id)
 

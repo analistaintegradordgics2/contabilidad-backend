@@ -40,6 +40,8 @@ class AfiliadoConceptoCausacion(BaseModel):
     detalle = models.TextField(blank=True, null=True)
     porcentaje = models.DecimalField(max_digits=18, decimal_places=2, blank=True, null=True)
     facturar = models.BooleanField(default=False)
+    iva = models.BooleanField(null=True, blank=True, default=None,
+                              help_text='IVA para este afiliado; vacío conserva el IVA del concepto.')
 
     class Meta:
         db_table = 'afiliados_afiliado_concepto_causacion'

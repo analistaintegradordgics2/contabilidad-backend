@@ -41,9 +41,10 @@ BEGIN
         SELECT COALESCE(SUM(
             CASE WHEN v_base_sobre = 'IVA' THEN
                 CASE
+                    WHEN acc_base.iva = false THEN 0
                     WHEN cc_base.iva_incluido THEN
                         acc_base.valor - (acc_base.valor / (1 + (in_iva_general / 100)))
-                    WHEN cc_base.iva THEN acc_base.valor * (in_iva_general / 100)
+                    WHEN COALESCE(acc_base.iva, cc_base.iva) THEN acc_base.valor * (in_iva_general / 100)
                     ELSE 0
                 END
             ELSE acc_base.valor

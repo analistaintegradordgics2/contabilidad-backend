@@ -3,9 +3,14 @@ from decimal import Decimal
 
 from django.test import SimpleTestCase
 from django.utils import timezone
+from django.core.files.uploadedfile import SimpleUploadedFile
+from types import SimpleNamespace
 
 from apps.afiliados.management.commands.validar_migracion_afiliados import (
-    contiene_ciudad, fecha_excel, identificador, importe, normalizar,
+    contiene_ciudad, fecha_excel, identificador, importe, normalizar, separar_correos,
+)
+from apps.afiliados.services.migracion_afiliados import (
+    crear_comprobante, huella_informe, verificar_comprobante,
 )
 
 
@@ -30,3 +35,21 @@ class ValidarMigracionAfiliadosTest(SimpleTestCase):
             importe(-1)
         with self.assertRaises(ValueError):
             importe(None)
+
+    def test_separacion_correos(self):
+        self.assertEqual(separar_correos('principal@ejemplo.com; otro@ejemplo.com'),
+                         ['principal@ejemplo.com', 'otro@ejemplo.com'])
+        self.assertEqual(separar_correos(None), [])
+
+    def test_comprobante_verifica_archivo_y_usuario(self):
+        usuario = SimpleNamespace(pk=5)
+        informe = {'filas': [{'fila': 2, 'errores': []}]}
+        original = SimpleUploadedFile('datos.xlsx', b'contenido original')
+        token = crear_comprobante(original, informe, usuario)
+        self.assertEqual(verificar_comprobante(token, original, usuario)['informe'], huella_informe(informe))
+        with self.assertRaises(ValueError):
+            verificar_comprobante(token, SimpleUploadedFile('datos.xlsx', b'contenido distinto'), usuario)
+        with self.assertRaises(ValueError):
+            verificar_comprobante(token, original, SimpleNamespace(pk=6))
+        with self.assertRaises(ValueError):
+            verificar_comprobante('token-invalido', original, usuario)
