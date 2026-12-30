@@ -26,6 +26,7 @@ DECLARE
     v_facturacion_id integer;
     v_periodo       varchar(7);
     v_detalle_facturacion text;
+    v_tiene_retencion boolean;
 BEGIN
 
     -- Parametros globales
@@ -184,11 +185,16 @@ BEGIN
         INTO v_detalle_fac, v_subtotal, v_iva_total
         FROM json_array_elements(rec.conceptos) WITH ORDINALITY AS t(c, ordinality);
 
+        SELECT EXISTS (
+            SELECT 1 FROM json_array_elements(rec.conceptos) AS c
+            WHERE (c->>'es_retencion')::boolean
+        ) INTO v_tiene_retencion;
+
         -- Construir preconta (movimientos contables)
         SELECT json_agg(mov) INTO v_preconta
         FROM (
 
-             -- Debito unico a cartera por el total neto
+             -- Se conserva la contabilización anterior si hay retenciones.
             SELECT json_build_object(
                 'mov_id',        0,
                 'mayor_id',      v_cta_clientes::integer,
@@ -199,13 +205,36 @@ BEGIN
                 'valor_cr',      0,
                 'cc_id', null, 'base', 0, 'docref', ''
             ) AS mov
+            WHERE v_tiene_retencion
+
+            UNION ALL
+
+            -- Sin retenciones: cada concepto se debita por su valor más su IVA.
+            SELECT json_build_object(
+                'mov_id',        0,
+                'mayor_id',      (c->>'mayor_id')::integer,
+                'persona_id',    v_persona_id,
+                'concepto_id',   (c->>'concepto_id')::integer,
+                'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,
+                'valor_db',      (c->>'valor')::numeric + CASE
+                                    WHEN NOT (c->>'iva')::boolean THEN 0
+                                    WHEN (c->>'iva_incluido')::boolean THEN
+                                        (c->>'valor')::numeric - ((c->>'valor')::numeric / (1 + v_iva_general / 100))
+                                    ELSE (c->>'valor')::numeric * (v_iva_general / 100)
+                                 END,
+                'valor_cr',      0,
+                'cc_id', null, 'base', 0, 'docref', ''
+            ) AS mov
+            FROM json_array_elements(rec.conceptos) AS c
+            WHERE NOT v_tiene_retencion AND NOT (c->>'es_retencion')::boolean
 
             UNION ALL
 
             -- Credito/debito por cada concepto segun es_retencion
             SELECT json_build_object(
                 'mov_id',        0,
-                'mayor_id',      (c->>'mayor_id')::integer,
+                'mayor_id',      CASE WHEN v_tiene_retencion THEN (c->>'mayor_id')::integer
+                                      ELSE v_cta_clientes::integer END,
                 'persona_id',    v_persona_id,
                 'concepto_id',   (c->>'concepto_id')::integer,
                 'detalle',       COALESCE(NULLIF(c->>'detalle', ''), c->>'nombre') || ' - Periodo ' || v_periodo,

@@ -13,6 +13,8 @@ from django.core.management.base import CommandError
 from rest_framework.parsers import MultiPartParser, FormParser
 from zipfile import BadZipFile, ZipFile
 from xml.etree.ElementTree import ParseError
+from decimal import Decimal, InvalidOperation
+from apps.parametros.models.parametrizacion import Parametros
 import logging
 
 logger = logging.getLogger(__name__)
@@ -113,7 +115,18 @@ class AfiliadoViewSet(viewsets.ModelViewSet):
         service = AfiliadoService()
         afiliados = service.afiliados_facturacion(request.GET, sin_facturar)
         
-        serializer = self.get_serializer(afiliados, many=True, context={'conceptos_facturar': True})
+        context = {'conceptos_facturar': True}
+        if sin_facturar:
+            parametro = Parametros.objects.filter(parametro='iva_general').values_list('valor', flat=True).first()
+            try:
+                tasa = Decimal(str(parametro))
+                if not tasa.is_finite() or tasa < 0:
+                    raise InvalidOperation
+            except (InvalidOperation, TypeError, ValueError):
+                return Response({'msg': 'Configure el parámetro de IVA general antes de consultar los afiliados sin facturar.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            context['iva_general'] = tasa
+        serializer = self.get_serializer(afiliados, many=True, context=context)
         return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from decimal import Decimal
 from apps.personas.models.persona import PersonaTipoPersona, Persona
 from apps.afiliados.models import Afiliado
 from apps.afiliados.models.afiliado import ModalidadReajuste, TipoReajuste
@@ -117,6 +118,21 @@ class AfiliadoModelSerializer(AfiliadoResumenSerializer):
                 conceptos_causacion, 
                 many=True
             ).data
+            if self.context.get('iva_general') is not None:
+                tasa = self.context['iva_general'] / Decimal('100')
+                for item in conceptos_causacion:
+                    concepto = item.concepto
+                    aplica_iva = item.iva if item.iva is not None else concepto.iva
+                    if not concepto.activo or concepto.es_retencion or not aplica_iva:
+                        continue
+                    importe = item.valor or Decimal('0')
+                    iva = (importe - importe / (1 + tasa)) if concepto.iva_incluido else importe * tasa
+                    representation['conceptos_causacion'].append({
+                        'id': f'iva-{item.pk}',
+                        'nombreConcepto': 'IVA',
+                        'detalle': f'IVA {item.detalle or concepto.nombre}',
+                        'valor': float(iva),
+                    })
         else:
             representation['conceptos_causacion'] = []
             
